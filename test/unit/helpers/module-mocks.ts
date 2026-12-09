@@ -11,6 +11,13 @@ export const installDriverFromCdnStub = sinon.stub();
 
 export const execStub = sinon.stub();
 
+export function resolveEffectiveBinary(binary: string, args: string[], options: {env?: NodeJS.ProcessEnv}): string {
+  if (binary === 'powershell') {
+    return options.env?.APPIUM_BROWSER_BINARY ?? binary;
+  }
+  return binary === 'reg' ? args[1] : binary;
+}
+
 export const supportStubs = {
   isWindows: sinon.stub(),
 };

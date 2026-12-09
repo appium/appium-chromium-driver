@@ -5,26 +5,12 @@ import {describe, it, afterEach} from 'node:test';
 import {fs} from 'appium/support.js';
 import sinon from 'sinon';
 
-import {execStub, resetModuleMocks, supportStubs} from '../helpers/module-mocks.js';
+import {execStub, resetModuleMocks, resolveEffectiveBinary, supportStubs} from '../helpers/module-mocks.js';
 
 // Load after the module mock is installed.
 const {discoverMsEdgeBrowserVersion} = await import('../../../lib/msedge/index.js');
 
 const IS_WIN = process.platform === 'win32';
-
-function resolveEffectiveBinary(binary: string, args: string[]): string {
-  if (binary === 'powershell' && args[2]) {
-    // readBrowserVersionWin passes the path as `$target = '<path>'` (single quotes doubled).
-    const match = /\$target = '((?:[^']|'')+)'/.exec(args[2]) ?? /Get-Item '(.+)'/.exec(args[2]);
-    if (match) {
-      return match[1].replace(/''/g, "'");
-    }
-  }
-  if (binary === 'reg' && args[1]) {
-    return args[1];
-  }
-  return binary;
-}
 
 describe('msedge browser candidates domain', () => {
   afterEach(() => {
@@ -33,8 +19,8 @@ describe('msedge browser candidates domain', () => {
   });
 
   it('discovers version from explicit Edge binary', async () => {
-    execStub.callsFake((async (binary: string, args: string[] = []) => {
-      const effective = resolveEffectiveBinary(binary, args);
+    execStub.callsFake((async (binary: string, args: string[] = [], options = {}) => {
+      const effective = resolveEffectiveBinary(binary, args, options);
       if (effective === '/usr/bin/msedge') {
         return {
           stdout: IS_WIN ? '135.0.3179.85' : 'Microsoft Edge/135.0.3179.85',
@@ -47,10 +33,22 @@ describe('msedge browser candidates domain', () => {
     assert.equal(await discoverMsEdgeBrowserVersion('/usr/bin/msedge'), '135.0.3179.85');
   });
 
+  it('passes an explicit Windows browser path to PowerShell as data', async () => {
+    sinon.stub(process, 'platform').value('win32');
+    const binary = String.raw`C:\Test [1]\O’Brien\msedge.exe`;
+    execStub.resolves({stdout: '135.0.1.2', stderr: '', code: 0});
+
+    assert.equal(await discoverMsEdgeBrowserVersion(binary), '135.0.1.2');
+    const [command, args, options] = execStub.firstCall.args;
+    assert.equal(command, 'powershell');
+    assert.equal(options.env.APPIUM_BROWSER_BINARY, binary);
+    assert.ok(args.every((arg: string) => !arg.includes(binary)));
+  });
+
   it('default discovery checks only Edge candidates', async () => {
     const visited: string[] = [];
-    execStub.callsFake((async (binary: string, args: string[] = []) => {
-      visited.push(resolveEffectiveBinary(binary, args));
+    execStub.callsFake((async (binary: string, args: string[] = [], options = {}) => {
+      visited.push(resolveEffectiveBinary(binary, args, options));
       throw new Error('not found');
     }) as any);
     await discoverMsEdgeBrowserVersion().catch(() => {});
@@ -103,11 +101,11 @@ describe('Windows Edge candidates in msedgedriver search order', {skip: !IS_WIN}
     Object.assign(process.env, {LOCALAPPDATA: LOCAL, PROGRAMFILES: PF, 'PROGRAMFILES(X86)': PF86, PROGRAMW6432: PF});
     const spawned: string[] = [];
     sinon.stub(fs, 'exists').callsFake(async (p) => String(p) in installed);
-    execStub.callsFake((async (binary: string, args: string[] = []) => {
+    execStub.callsFake((async (binary: string, args: string[] = [], options = {}) => {
       if (binary === 'reg') {
         throw new Error('registry key not found');
       }
-      const effective = resolveEffectiveBinary(binary, args);
+      const effective = resolveEffectiveBinary(binary, args, options);
       spawned.push(effective);
       return effective in installed
         ? {stdout: installed[effective], stderr: '', code: 0}

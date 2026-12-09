@@ -70,21 +70,19 @@ export async function readBrowserVersion(binary: string): Promise<string | null>
  * because Chrome/Edge do not reliably write to stdout when spawned via exec.
  */
 async function readBrowserVersionWin(binaryPath: string): Promise<string | null> {
-  // Escape single quotes for PowerShell single-quoted strings
-  const safePath = binaryPath.replace(/'/g, "''");
   try {
-    const {stdout} = await exec('powershell', [
-      '-NoProfile',
-      '-Command',
-      [
-        `$target = '${safePath}'`,
-        `if (-not [System.IO.Path]::IsPathRooted($target)) {`,
-        `  $resolved = Get-Command $target -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source`,
-        `  if ($resolved) { $target = $resolved }`,
-        `}`,
-        `if (Test-Path $target) { (Get-Item $target).VersionInfo.ProductVersion }`,
-      ].join('; '),
-    ]);
+    // Keep the caller-supplied path out of the PowerShell source.
+    const script = [
+      '$target = $env:APPIUM_BROWSER_BINARY',
+      'if (-not [System.IO.Path]::IsPathRooted($target)) {',
+      '  $resolved = Get-Command $target -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source',
+      '  if ($resolved) { $target = $resolved }',
+      '}',
+      'if (Test-Path -LiteralPath $target) { (Get-Item -LiteralPath $target).VersionInfo.ProductVersion }',
+    ].join('\n');
+    const {stdout} = await exec('powershell', ['-NoProfile', '-Command', script], {
+      env: {...process.env, APPIUM_BROWSER_BINARY: binaryPath},
+    });
     const version = stdout.trim();
     if (/^\d+\.\d+/.test(version)) {
       return version;
