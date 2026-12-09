@@ -1,3 +1,13 @@
+## [5.1.2](https://github.com/appium/appium-chromium-driver/compare/v5.1.1...v5.1.2) (2026-12-09)
+
+### Bug Fixes
+
+* handle Windows browser paths literally during version discovery ([#496](https://github.com/appium/appium-chromium-driver/issues/496)) ([694a48d](https://github.com/appium/appium-chromium-driver/commit/694a48d0fe403571e8b5ce3d06082ae935048a06))
+
+### Code Refactoring
+
+* install Edge WebDriver via installDriverFromCdn ([#495](https://github.com/appium/appium-chromium-driver/issues/495)) ([bb1dd57](https://github.com/appium/appium-chromium-driver/commit/bb1dd5744cba9389caa5d1d3e188e1b5048cecb1))
+
 ## [5.1.1](https://github.com/appium/appium-chromium-driver/compare/v5.1.0...v5.1.1) (2026-11-27)
 
 ### Miscellaneous Chores
