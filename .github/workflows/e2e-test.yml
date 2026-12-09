@@ -28,6 +28,9 @@ jobs:
           node-version: lts/*
       - name: Install dependencies
         run: npm install
+      - name: Test Windows executable version lookup
+        if: runner.os == 'Windows' && matrix.browser == 'chrome'
+        run: node --test build/test/unit/windows-browser-version.test.js
       - name: Configure Appium Server
         shell: bash
         run: |
