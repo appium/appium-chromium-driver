@@ -46,6 +46,9 @@
     "access": "public"
   },
   "scripts": {
+    "arch:baseline": "archward . --update-baseline",
+    "arch:check": "archward .",
+    "arch:preview": "likec4 start architecture",
     "build": "tsc -b",
     "dev": "npm run build -- --watch",
     "clean": "npx rimraf build && npx rimraf node_modules/.cache",
@@ -72,6 +75,7 @@
     "teen_process": "^5.0.1"
   },
   "devDependencies": {
+    "@appium/archward": "^1.2.0",
     "@appium/docutils": "^4.0.0-beta.7",
     "@appium/oxc-config": "^2.0.0-beta.3",
     "@appium/semantic-release-config": "^2.0.0-beta.1",
