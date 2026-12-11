@@ -41,6 +41,8 @@ jobs:
         run: sfw npm install
       - name: Run linter
         run: npm run lint
+      - name: Check the architecture
+        run: npm run arch:check
       - run: npm run format:check
         name: Run format check
       - name: Run unit tests
