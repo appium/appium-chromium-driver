@@ -1,3 +1,9 @@
+## [5.1.3](https://github.com/appium/appium-chromium-driver/compare/v5.1.2...v5.1.3) (2026-12-11)
+
+### Miscellaneous Chores
+
+* add an architecture model and baseline checked by archward ([#497](https://github.com/appium/appium-chromium-driver/issues/497)) ([127bb6b](https://github.com/appium/appium-chromium-driver/commit/127bb6b1dad08aae2957743d799bfb109123e4b7))
+
 ## [5.1.2](https://github.com/appium/appium-chromium-driver/compare/v5.1.1...v5.1.2) (2026-12-09)
 
 ### Bug Fixes
