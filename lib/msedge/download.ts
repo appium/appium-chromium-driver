@@ -1,6 +1,5 @@
-import {net} from 'appium/support';
-import {getPlatformConfig} from './platform';
-import {Version} from './version';
+import {getReleaseChannel} from './platform.js';
+import {Version} from './version.js';
 
 const DRIVER_STORAGE_BASE_URL = 'https://msedgedriver.microsoft.com';
 const STORAGE_REQUEST_TIMEOUT_MS = 10_000;
@@ -20,7 +19,7 @@ export async function resolveDriverVersionForBrowser(browserVersion: Version): P
   });
   if (!response.ok) {
     throw new Error(
-      `Cannot retrieve MSEdgeDriver version for Edge '${browserVersion}' from '${releaseUrl}' ` +
+      `Cannot retrieve MSEdgeDriver version for Edge '${browserVersion.toString()}' from '${releaseUrl}' ` +
         `(status ${response.status})`,
     );
   }
@@ -30,25 +29,8 @@ export async function resolveDriverVersionForBrowser(browserVersion: Version): P
   return Version.from(text);
 }
 
-/**
- * Fetch the MSEdgeDriver archive for the given driver version.
- * @param driverVersion The MSEdgeDriver version to download.
- * @param archivePath The local path where the archive should be written.
- */
-export async function fetchDriverArchive(
-  driverVersion: Version,
-  archivePath: string,
-): Promise<void> {
-  await net.downloadFile(getDriverDownloadUrl(driverVersion), archivePath);
-}
-
 function getLatestReleaseUrl(browserVersion: Version): string {
-  const {releaseChannel} = getPlatformConfig();
-  return `${DRIVER_STORAGE_BASE_URL}/LATEST_RELEASE_${browserVersion.major}_${releaseChannel}`;
-}
-
-function getDriverDownloadUrl(driverVersion: Version): string {
-  return `${DRIVER_STORAGE_BASE_URL}/${driverVersion}/${getPlatformConfig().archiveName}`;
+  return `${DRIVER_STORAGE_BASE_URL}/LATEST_RELEASE_${browserVersion.major}_${getReleaseChannel()}`;
 }
 
 function decodeVersionResponse(payload: Buffer): string {

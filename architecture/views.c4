@@ -1,0 +1,6 @@
+views {
+  view components of appium-chromium-driver {
+    title 'Components of appium-chromium-driver'
+    include appium-chromium-driver.*
+  }
+}

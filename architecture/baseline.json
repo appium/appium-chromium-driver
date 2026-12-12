@@ -1,0 +1,12 @@
+{
+  "boundaries": [],
+  "cycles": {
+    "runtime": [],
+    "typeOnly": [
+      {
+        "cycle": ["lib/commands/find.ts", "lib/driver.ts"],
+        "reason": "Command functions take ChromiumDriver as the type of this and augment it via declare module"
+      }
+    ]
+  }
+}

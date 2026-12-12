@@ -1,22 +1,32 @@
 import type {
   DefaultCreateSessionResult,
-  DriverData,
   ExternalDriver,
   HTTPMethod,
   InitialOpts,
+  RouteMatcher,
   StringRecord,
 } from '@appium/types';
-import {BaseDriver, STANDARD_CAPS} from 'appium/driver';
 import {Chromedriver, type ChromedriverOpts} from 'appium-chromedriver';
-import {detectChromeBrowserVersion} from './chrome';
-import {desiredCapConstraints, type CDConstraints} from './desired-caps';
-import * as msedge from './msedge/index';
-import type {W3CChromiumDriverCaps, ChromiumDriverCaps, BrowserInfo} from './types';
-import path from 'node:path';
+import {BaseDriver, STANDARD_CAPS} from 'appium/driver.js';
+
+import * as chrome from './chrome/index.js';
+import {findElOrEls} from './commands/find.js';
+import {desiredCapConstraints, type CDConstraints} from './desired-caps.js';
+import * as msedge from './msedge/index.js';
+import type {W3CChromiumDriverCaps, ChromiumDriverCaps, BrowserInfo} from './types.js';
 
 const STANDARD_CAPS_LOWER = new Set([...STANDARD_CAPS].map((cap) => cap.toLowerCase()));
 const CHROME_VENDOR_PREFIX = 'goog:';
 const EDGE_VENDOR_PREFIX = 'ms:';
+// Allows running chromedriver/msedgedriver executables that are not on the allowlist of appium-chromedriver
+export const ALLOW_ANY_EXECUTABLE_FEATURE = 'chromedriver_allow_any_executable';
+
+const NO_PROXY: RouteMatcher[] = [
+  ['GET', new RegExp('^/session/[^/]+/appium')],
+  ['POST', new RegExp('^/session/[^/]+/appium')],
+  ['POST', new RegExp('^/session/[^/]+/element/[^/]+/elements?$')],
+  ['POST', new RegExp('^/session/[^/]+/elements?$')],
+];
 
 interface BrowserDriverStrategy {
   discoverBrowserVersion(browserBinary?: string): Promise<string>;
@@ -31,23 +41,21 @@ export class ChromiumDriver
   extends BaseDriver<CDConstraints, StringRecord>
   implements ExternalDriver<CDConstraints, string, StringRecord>
 {
-  desiredCapConstraints = desiredCapConstraints;
+  override desiredCapConstraints = desiredCapConstraints;
   proxyReqRes: ((...args: any[]) => any) | null = null;
-  proxyCommand?: <TReq = any, TRes = unknown>(
-    url: string,
-    method: HTTPMethod,
-    body?: TReq,
-  ) => Promise<TRes>;
+  proxyCommand?: <TReq = any, TRes = unknown>(url: string, method: HTTPMethod, body?: TReq) => Promise<TRes>;
   doesSupportBidi = true;
+
   private _proxyActive = false;
   private _cd: Chromedriver | null = null;
   private _bidiProxyUrl: string | null = null;
 
   constructor(opts: InitialOpts = {} as InitialOpts) {
     super(opts);
+    this.locatorStrategies = ['css selector', 'link text', 'partial link text', 'tag name', 'xpath'];
   }
 
-  get bidiProxyUrl(): string | null {
+  override get bidiProxyUrl(): string | null {
     return this._bidiProxyUrl;
   }
 
@@ -62,6 +70,10 @@ export class ChromiumDriver
     return this._proxyActive;
   }
 
+  override getProxyAvoidList(): RouteMatcher[] {
+    return NO_PROXY;
+  }
+
   override canProxy(): boolean {
     return true;
   }
@@ -71,17 +83,9 @@ export class ChromiumDriver
   }
 
   override async createSession(
-    jsonwpDesiredCapabilities: W3CChromiumDriverCaps,
-    jsonwpRequiredCaps?: W3CChromiumDriverCaps,
-    w3cCapabilities?: W3CChromiumDriverCaps,
-    driverData?: DriverData[],
+    w3cCapabilities: W3CChromiumDriverCaps,
   ): Promise<DefaultCreateSessionResult<CDConstraints>> {
-    const [sessionId] = await super.createSession(
-      jsonwpDesiredCapabilities,
-      jsonwpRequiredCaps,
-      w3cCapabilities,
-      driverData,
-    );
+    const [sessionId] = await super.createSession(w3cCapabilities);
     const returnedCaps = await this.startChromedriverSession();
     if (returnedCaps.webSocketUrl) {
       this._bidiProxyUrl = String(returnedCaps.webSocketUrl);
@@ -90,19 +94,7 @@ export class ChromiumDriver
   }
 
   async startChromedriverSession(): Promise<ChromiumDriverCaps> {
-    const isAutodownloadEnabled = this.opts.autodownloadEnabled ?? true;
-    const browserVersionInfo = await this.getBrowserInfo();
-    const cdOpts: ChromedriverOpts = {
-      port: this.opts.chromedriverPort?.toString(),
-      useSystemExecutable: this.opts.useSystemExecutable,
-      executable: await this.getExecutable(browserVersionInfo, isAutodownloadEnabled),
-      executableDir: this.getExecutableDir(),
-      verbose: this.opts.verbose,
-      logPath: this.opts.logPath,
-      disableBuildCheck: this.opts.disableBuildCheck,
-      details: browserVersionInfo,
-      isAutodownloadEnabled,
-    };
+    const cdOpts = await this.getChromedriverOpts();
     if (this.basePath) {
       cdOpts.reqBasePath = this.basePath;
     }
@@ -131,6 +123,23 @@ export class ChromiumDriver
         this._cd = null;
       }
     }
+  }
+
+  private async getChromedriverOpts(): Promise<ChromedriverOpts> {
+    const isAutodownloadEnabled = this.opts.autodownloadEnabled ?? true;
+    const browserVersionInfo = await this.getBrowserInfo();
+    return {
+      port: this.opts.chromedriverPort?.toString(),
+      useSystemExecutable: this.opts.useSystemExecutable,
+      executable: await this.getExecutable(browserVersionInfo, isAutodownloadEnabled),
+      executableDir: this.getExecutableDir(),
+      verbose: this.opts.verbose,
+      logPath: this.opts.logPath,
+      disableBuildCheck: this.opts.disableBuildCheck,
+      details: browserVersionInfo,
+      isAutodownloadEnabled,
+      allowUnverifiedExecutable: this.isFeatureEnabled(ALLOW_ANY_EXECUTABLE_FEATURE),
+    };
   }
 
   /**
@@ -168,31 +177,15 @@ export class ChromiumDriver
     }
   }
 
-  /**
-   * FIXME: Please use this driver's local storage instead of the node_modules path
-   * to avoid potential read-only issue.
-   * Please update the `appium driver run chromium install-chromedriver` command behavior
-   * also to reflect the change.
-   * This change is a breaking change.
-   */
-  private getDefaultChromeDriverDir(): string {
-    const pkgJson = require.resolve('appium-chromedriver/package.json');
-    const packageDir = path.dirname(pkgJson);
-    return path.join(packageDir, 'chromedriver');
-  }
-
   private async getExecutable(
-    browserVersionInfo?: BrowserInfo | undefined,
+    browserVersionInfo?: BrowserInfo,
     isAutodownloadEnabled: boolean = true,
   ): Promise<string | undefined> {
     if (this.opts.executable) {
       return this.opts.executable;
     }
 
-    return await this.getBrowserDriverStrategy().resolveExecutable(
-      browserVersionInfo,
-      isAutodownloadEnabled,
-    );
+    return await this.getBrowserDriverStrategy().resolveExecutable(browserVersionInfo, isAutodownloadEnabled);
   }
 
   private getExecutableDir(): string | undefined {
@@ -209,20 +202,15 @@ export class ChromiumDriver
         discoverBrowserVersion: async (browserBinary?: string) =>
           await msedge.discoverMsEdgeBrowserVersion(browserBinary),
         resolveExecutable: async (browserVersionInfo, isAutodownloadEnabled) =>
-          await msedge.determineDriverExecutable(
-            this.opts,
-            browserVersionInfo,
-            isAutodownloadEnabled,
-          ),
+          await msedge.determineDriverExecutable(this.opts, browserVersionInfo, isAutodownloadEnabled),
         getDefaultExecutableDir: () => msedge.getDefaultDriverDir(),
       };
     }
 
     return {
-      discoverBrowserVersion: async (browserBinary?: string) =>
-        await detectChromeBrowserVersion(browserBinary),
+      discoverBrowserVersion: async (browserBinary?: string) => await chrome.detectChromeBrowserVersion(browserBinary),
       resolveExecutable: async () => undefined,
-      getDefaultExecutableDir: () => this.getDefaultChromeDriverDir(),
+      getDefaultExecutableDir: () => chrome.getDefaultDriverDir(),
     };
   }
 
@@ -241,4 +229,6 @@ export class ChromiumDriver
   }
 }
 
-export default ChromiumDriver;
+Object.assign(ChromiumDriver.prototype, {
+  findElOrEls,
+});

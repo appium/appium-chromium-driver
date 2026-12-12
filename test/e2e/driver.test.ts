@@ -1,21 +1,22 @@
-/* eslint-disable mocha/no-top-level-hooks */
+import assert from 'node:assert/strict';
+import {describe, it, before, after} from 'node:test';
+
+import type {main} from 'appium';
+import {util} from 'appium/support.js';
 import {waitForCondition} from 'asyncbox';
-import {expect, use} from 'chai';
-import chaiAsPromised from 'chai-as-promised';
+import type {Browser} from 'webdriverio';
 
-type AppiumServer = any;
-type Browser = any;
-
-use(chaiAsPromised);
+type AppiumServer = Awaited<ReturnType<typeof main>>;
 
 const PLATFORM_ENV = process.env.TEST_PLATFORM || '';
 
-const PLATFORM =
-  PLATFORM_ENV.toLowerCase() === 'macos' ? 'mac' : PLATFORM_ENV.toLowerCase() || 'mac';
+const PLATFORM = PLATFORM_ENV.toLowerCase() === 'macos' ? 'mac' : PLATFORM_ENV.toLowerCase() || 'mac';
 const PORT = Number(process.env.TEST_PORT) || 4780;
 const HOST = '127.0.0.1';
 
-const SERVER_URL = `http://${HOST}:${PORT}`;
+const APPIUM_URL = `http://${HOST}:${PORT}`;
+const TEST_PAGE_URL = 'https://www.saucedemo.com/';
+const TEST_PAGE_TITLE = 'Swag Labs';
 
 const DEF_CAPS: Record<string, any> = {
   platformName: PLATFORM,
@@ -61,12 +62,12 @@ function setupDriver() {
   /** @type {{driver: Browser | null}} */
   const ctx: {driver: Browser | null} = {driver: null};
 
-  before(async function () {
+  before(async () => {
     const {remote} = await import('webdriverio');
     ctx.driver = await remote(WDIO_OPTS);
   });
 
-  after(async function () {
+  after(async () => {
     if (ctx.driver) {
       await ctx.driver.deleteSession();
       ctx.driver = null;
@@ -76,49 +77,60 @@ function setupDriver() {
   return ctx;
 }
 
-describe('ChromeDriver', function () {
+describe('ChromeDriver', {timeout: 300_000}, () => {
   let appium: AppiumServer | null = null;
 
-  before(async function () {
+  before(async () => {
     const appiumPkg = await import('appium');
-    appium = await appiumPkg.default.main({port: Number(PORT)});
+    appium = await appiumPkg.main({port: Number(PORT)});
   });
 
-  after(async function () {
+  after(async () => {
     if (appium) {
       await appium.close();
     }
   });
 
-  describe('basic session handling', function () {
+  describe('basic session handling', () => {
     const ctx = setupDriver();
 
-    it('should navigate to a url', async function () {
-      await ctx.driver!.navigateTo(`${SERVER_URL}/status`);
+    it('should navigate to a url', async () => {
+      await ctx.driver!.navigateTo(`${APPIUM_URL}/status`);
     });
 
-    it('should get page soruce', async function () {
+    it('should get page soruce', async () => {
       const pageSource = await ctx.driver!.getPageSource();
-      expect(pageSource).to.match(/value.+build.+version/);
+      assert.match(pageSource, /value.+build.+version/);
+    });
+
+    it('should find elements using standard W3C locator strategies', async () => {
+      const d = ctx.driver!;
+      const body = await d.findElement('css selector', 'body');
+      const bodyId = body[util.W3C_WEB_ELEMENT_IDENTIFIER];
+
+      assert.ok(bodyId);
+      assert.ok((await d.findElements('xpath', '//body')).length > 0);
+      assert.ok(await d.findElementFromElement(bodyId, 'tag name', 'pre'));
+      assert.ok((await d.findElementsFromElement(bodyId, 'tag name', 'pre')).length > 0);
     });
   });
 
-  describe('bidi commands', function () {
+  describe('bidi commands', () => {
     const ctx = setupDriver();
 
-    it('should navigate to a url', async function () {
+    it('should navigate to a url', async () => {
       const d = ctx.driver!;
       const {contexts} = await d.browsingContextGetTree({});
       await d.browsingContextNavigate({
         context: contexts[0].context,
-        url: `${SERVER_URL}/test/guinea-pig`,
+        url: TEST_PAGE_URL,
         wait: 'complete',
       });
       const url = await d.getUrl();
-      expect(url).to.include('guinea-pig');
+      assert.ok(url.includes('saucedemo.com'));
     });
 
-    it('should execute javascript', async function () {
+    it('should execute javascript', async () => {
       const d = ctx.driver!;
       const {contexts} = await d.browsingContextGetTree({});
       const res = await d.scriptEvaluate({
@@ -127,40 +139,34 @@ describe('ChromeDriver', function () {
         awaitPromise: false,
       });
       if ('result' in res && res.result && 'value' in res.result) {
-        expect(res.result.value).to.eql('I am a page title');
+        assert.deepEqual(res.result.value, TEST_PAGE_TITLE);
       } else {
         throw new Error('Unexpected scriptEvaluate result format');
       }
     });
 
-    it('should receive bidi events', async function () {
+    it('should receive bidi events', async () => {
       const d = ctx.driver!;
       const {contexts} = await d.browsingContextGetTree({});
+      const context = contexts[0].context;
       const networkResponses: any[] = [];
       d.on('network.responseCompleted', (response: any) => networkResponses.push(response));
       await d.sessionSubscribe({
         events: ['network.responseCompleted'],
-        contexts: [contexts[0].context],
+        contexts: [context],
       });
-      expect(networkResponses).to.be.empty;
-      await d.navigateTo(`${SERVER_URL}/test/guinea-pig`);
+
+      await d.navigateTo('about:blank');
+      const responsesBefore = networkResponses.length;
+
+      await d.navigateTo(TEST_PAGE_URL);
       try {
-        await waitForCondition(
-          () => {
-            try {
-              expect(networkResponses).to.not.be.empty;
-              return true;
-            } catch {
-              return false;
-            }
-          },
-          {
-            waitMs: 5000,
-            intervalMs: 100,
-          },
-        );
+        await waitForCondition(() => networkResponses.length > responsesBefore, {
+          waitMs: 5000,
+          intervalMs: 100,
+        });
       } catch {
-        expect(networkResponses).to.not.be.empty;
+        assert.ok(networkResponses.length > responsesBefore);
       }
     });
   });

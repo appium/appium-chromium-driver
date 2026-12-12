@@ -1,0 +1,50 @@
+// Architecture of appium-chromium-driver.
+// Each component owns the files in `metadata.paths`; each `a -> b` below ALLOWS a to import b.
+model {
+  appium-chromium-driver = container 'appium-chromium-driver' {
+    driver = component 'driver.ts' {
+      description 'The ChromiumDriver class: session lifecycle and capabilities, delegating to Chromedriver.'
+      metadata { paths 'lib/driver.ts' }
+    }
+    commands = component 'commands' {
+      description 'The driver commands, written as functions bound to the driver instance.'
+      metadata { paths 'lib/commands/**' }
+    }
+    chrome = component 'chrome' {
+      description 'Chrome specifics: browser binary discovery and version detection.'
+      metadata { paths 'lib/chrome/**' }
+    }
+    msedge = component 'msedge' {
+      description 'Microsoft Edge specifics: browser and msedgedriver discovery, version matching and download.'
+      metadata { paths 'lib/msedge/**' }
+    }
+    utils = component 'utils' {
+      description 'Shared helpers (browser version reading, driver storage directories). Knows nothing about the driver class.'
+      metadata { paths 'lib/utils/**' }
+    }
+    desired-caps = component 'desired-caps.ts' {
+      description 'Capability constraints of the driver.'
+      metadata { paths 'lib/desired-caps.ts' }
+    }
+    types = component 'types.ts' {
+      description 'Shared driver types (capabilities, browser info).'
+      metadata { paths 'lib/types.ts' }
+    }
+    index = component 'index.ts' {
+      description 'The public entry point: exports the driver class.'
+      metadata { paths 'lib/index.ts' }
+    }
+  }
+
+  appium-chromium-driver.chrome -> appium-chromium-driver.utils
+  appium-chromium-driver.commands -> appium-chromium-driver.driver
+  appium-chromium-driver.driver -> appium-chromium-driver.chrome
+  appium-chromium-driver.driver -> appium-chromium-driver.commands
+  appium-chromium-driver.driver -> appium-chromium-driver.desired-caps
+  appium-chromium-driver.driver -> appium-chromium-driver.msedge
+  appium-chromium-driver.driver -> appium-chromium-driver.types
+  appium-chromium-driver.index -> appium-chromium-driver.driver
+  appium-chromium-driver.msedge -> appium-chromium-driver.types
+  appium-chromium-driver.msedge -> appium-chromium-driver.utils
+  appium-chromium-driver.types -> appium-chromium-driver.desired-caps
+}

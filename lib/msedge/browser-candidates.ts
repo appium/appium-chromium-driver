@@ -1,12 +1,25 @@
-import {getWindowsExecutableCandidates, readBrowserVersion} from '../utils';
+import {fs, system} from 'appium/support.js';
 
+import {
+  getWindowsExecutableCandidates,
+  readBrowserVersion,
+  readBrowserVersionFromWindowsRegistry,
+} from '../utils/index.js';
+
+const DEFAULT_WIN_REGISTRY_SUBKEYS = [
+  'Microsoft\\Edge\\BLBeacon',
+  'Microsoft\\Edge Beta\\BLBeacon',
+  'Microsoft\\Edge Dev\\BLBeacon',
+];
+
+/**
+ * Without an `ms:edgeOptions.binary`, msedgedriver only looks for `Microsoft\Edge\Application`
+ * (stable Edge), in the same base folders and order as ChromeDriver. Beta and Dev stay as a
+ * last resort.
+ */
 const DEFAULT_WIN_CANDIDATES = () =>
   getWindowsExecutableCandidates(
-    [
-      'Microsoft\\Edge\\Application',
-      'Microsoft\\Edge Beta\\Application',
-      'Microsoft\\Edge Dev\\Application',
-    ],
+    ['Microsoft\\Edge\\Application', 'Microsoft\\Edge Beta\\Application', 'Microsoft\\Edge Dev\\Application'],
     'msedge.exe',
   );
 
@@ -16,12 +29,7 @@ const DEFAULT_MAC_CANDIDATES = [
   '/Applications/Microsoft Edge Dev.app/Contents/MacOS/Microsoft Edge Dev',
 ];
 
-const DEFAULT_LINUX_CANDIDATES = [
-  'microsoft-edge',
-  'microsoft-edge-beta',
-  'microsoft-edge-dev',
-  'msedge',
-];
+const DEFAULT_LINUX_CANDIDATES = ['microsoft-edge', 'microsoft-edge-beta', 'microsoft-edge-dev', 'msedge'];
 
 /**
  * Get platform-specific Microsoft Edge browser binary candidates.
@@ -50,8 +58,19 @@ export async function discoverBrowserVersion(browserBinary?: string): Promise<st
     throw new Error(`Could not determine browser version from binary: ${browserBinary}`);
   }
 
+  if (system.isWindows()) {
+    const registryVersion = await readBrowserVersionFromWindowsRegistry(DEFAULT_WIN_REGISTRY_SUBKEYS);
+    if (registryVersion) {
+      return registryVersion;
+    }
+  }
+
   const candidates = getBrowserCandidates();
   for (const binary of candidates) {
+    // Reading a version on Windows spawns PowerShell, so skip the paths that don't exist.
+    if (process.platform === 'win32' && !(await fs.exists(binary))) {
+      continue;
+    }
     const version = await readBrowserVersion(binary);
     if (version) {
       return version;

@@ -1,3 +1,178 @@
+## [5.1.3](https://github.com/appium/appium-chromium-driver/compare/v5.1.2...v5.1.3) (2026-12-11)
+
+### Miscellaneous Chores
+
+* add an architecture model and baseline checked by archward ([#497](https://github.com/appium/appium-chromium-driver/issues/497)) ([127bb6b](https://github.com/appium/appium-chromium-driver/commit/127bb6b1dad08aae2957743d799bfb109123e4b7))
+
+## [5.1.2](https://github.com/appium/appium-chromium-driver/compare/v5.1.1...v5.1.2) (2026-12-09)
+
+### Bug Fixes
+
+* handle Windows browser paths literally during version discovery ([#496](https://github.com/appium/appium-chromium-driver/issues/496)) ([694a48d](https://github.com/appium/appium-chromium-driver/commit/694a48d0fe403571e8b5ce3d06082ae935048a06))
+
+### Code Refactoring
+
+* install Edge WebDriver via installDriverFromCdn ([#495](https://github.com/appium/appium-chromium-driver/issues/495)) ([bb1dd57](https://github.com/appium/appium-chromium-driver/commit/bb1dd5744cba9389caa5d1d3e188e1b5048cecb1))
+
+## [5.1.1](https://github.com/appium/appium-chromium-driver/compare/v5.1.0...v5.1.1) (2026-11-27)
+
+### Miscellaneous Chores
+
+* bump @appium/types to v3 ([#494](https://github.com/appium/appium-chromium-driver/issues/494)) ([749268b](https://github.com/appium/appium-chromium-driver/commit/749268b392e9941d452f89376f8888c105d5385a))
+
+## [5.1.0](https://github.com/appium/appium-chromium-driver/compare/v5.0.0...v5.1.0) (2026-11-26)
+
+### Features
+
+* register official Edge WebDriver downloads via the archive installer ([#492](https://github.com/appium/appium-chromium-driver/issues/492)) ([b10a8f3](https://github.com/appium/appium-chromium-driver/commit/b10a8f30abc1dc8b6ac98d1ae355a43b3095cd39))
+
+## [5.0.0](https://github.com/appium/appium-chromium-driver/compare/v4.0.2...v5.0.0) (2026-11-22)
+
+### ⚠ BREAKING CHANGES
+
+* chromedriver and msedgedriver executables are verified against a SHA-256 allowlist
+before they are run. Custom or unlisted executables are rejected unless the
+chromedriver_allow_any_executable server feature is enabled.
+
+### Features
+
+* verify chromedriver/msedgedriver executables against a SHA-256 allowlist ([#490](https://github.com/appium/appium-chromium-driver/issues/490)) ([940aa1a](https://github.com/appium/appium-chromium-driver/commit/940aa1aba359d258a8ee2f293bc9b2157579b41f))
+
+## [4.0.2](https://github.com/appium/appium-chromium-driver/compare/v4.0.1...v4.0.2) (2026-11-13)
+
+### Miscellaneous Chores
+
+* **deps:** bump appium to 4.0.0-beta.8 ([#484](https://github.com/appium/appium-chromium-driver/issues/484)) ([5099ede](https://github.com/appium/appium-chromium-driver/commit/5099ede71059cc430312d213c4f563d32e35cb15))
+
+## [4.0.1](https://github.com/appium/appium-chromium-driver/compare/v4.0.0...v4.0.1) (2026-11-12)
+
+### Miscellaneous Chores
+
+* **deps:** bump appium-chromedriver to 10.0.1 ([#483](https://github.com/appium/appium-chromium-driver/issues/483)) ([6d1cc41](https://github.com/appium/appium-chromium-driver/commit/6d1cc41b2bb58061495b5f33019a6ada0da5756e))
+
+## [4.0.0](https://github.com/appium/appium-chromium-driver/compare/v3.2.0...v4.0.0) (2026-11-10)
+
+### ⚠ BREAKING CHANGES
+
+* Requires Appium ^4.0.0-beta.6 (peer dependency). No longer compatible with Appium 3.
+* Drops Node 20. The minimum is now ^22.22.2 || ^24.15.0 || >=26.0.0, matching Appium 4's engine range.
+* Driver API: createSession takes a single w3cCapabilities argument, following the Appium 4 base driver. This only matters to anyone subclassing the driver.
+* Default exports removed: the package no longer has a default export. Use the named export instead: import {ChromiumDriver} from 'appium-chromium-driver'.
+* Command methods live on the prototype: findElOrEls is attached to ChromiumDriver.prototype (with declare module typings) rather than being an instance field, so subclasses can call super for it.
+
+### Features
+
+* add Appium 4 support ([#481](https://github.com/appium/appium-chromium-driver/issues/481)) ([6dad41b](https://github.com/appium/appium-chromium-driver/commit/6dad41b85ff61db22579157c3357653a2adba810))
+
+## [3.2.0](https://github.com/appium/appium-chromium-driver/compare/v3.1.2...v3.2.0) (2026-10-30)
+
+### Features
+
+* detect browser version via Windows registry before static path fallback ([#476](https://github.com/appium/appium-chromium-driver/issues/476)) ([3208b9b](https://github.com/appium/appium-chromium-driver/commit/3208b9b2c569df6f65daee8697429b9371ee355e))
+
+## [3.1.2](https://github.com/appium/appium-chromium-driver/compare/v3.1.1...v3.1.2) (2026-10-21)
+
+### Bug Fixes
+
+* **chrome:** detect the Chrome that ChromeDriver will launch on Windows ([#474](https://github.com/appium/appium-chromium-driver/issues/474)) ([e52b461](https://github.com/appium/appium-chromium-driver/commit/e52b461ff11fb6c665760f16649ea60585b62e6c)), closes [#423](https://github.com/appium/appium-chromium-driver/issues/423)
+
+## [3.1.1](https://github.com/appium/appium-chromium-driver/compare/v3.1.0...v3.1.1) (2026-09-19)
+
+### Bug Fixes
+
+* configure supported locator strategies ([#470](https://github.com/appium/appium-chromium-driver/issues/470)) ([cb2f7b7](https://github.com/appium/appium-chromium-driver/commit/cb2f7b7ad2bc9ae153affe088f5ac2c039ba0f90))
+
+## [3.1.0](https://github.com/appium/appium-chromium-driver/compare/v3.0.13...v3.1.0) (2026-09-14)
+
+### Features
+
+* add support for Appium protocol methods + search by image ([#468](https://github.com/appium/appium-chromium-driver/issues/468)) ([1af381f](https://github.com/appium/appium-chromium-driver/commit/1af381ff77e708825376e0e7bdac973679e076b0))
+
+## [3.0.13](https://github.com/appium/appium-chromium-driver/compare/v3.0.12...v3.0.13) (2026-09-12)
+
+### Bug Fixes
+
+* improve autodownload behavior in Edge ([#467](https://github.com/appium/appium-chromium-driver/issues/467)) ([b3e4ae1](https://github.com/appium/appium-chromium-driver/commit/b3e4ae1474febd0f9a315f3fa7b96f85c05a16aa))
+
+## [3.0.12](https://github.com/appium/appium-chromium-driver/compare/v3.0.11...v3.0.12) (2026-09-10)
+
+### Miscellaneous Chores
+
+* **ci:** publish via bundled dependencies instead of npm-shrinkwrap ([#466](https://github.com/appium/appium-chromium-driver/issues/466)) ([0d1d785](https://github.com/appium/appium-chromium-driver/commit/0d1d7853bca7ef3546e4237d1d40e5395b2dddf4))
+
+## [3.0.11](https://github.com/appium/appium-chromium-driver/compare/v3.0.10...v3.0.11) (2026-09-01)
+
+### Miscellaneous Chores
+
+* bump support & other deps ([#465](https://github.com/appium/appium-chromium-driver/issues/465)) ([a3678cc](https://github.com/appium/appium-chromium-driver/commit/a3678cc25a378a557d7a884483719c4ebefcd005))
+
+## [3.0.10](https://github.com/appium/appium-chromium-driver/compare/v3.0.9...v3.0.10) (2026-08-30)
+
+### Miscellaneous Chores
+
+* **deps:** bump @appium/strongbox from 1.1.3 to 2.0.0 ([#464](https://github.com/appium/appium-chromium-driver/issues/464)) ([0d81f05](https://github.com/appium/appium-chromium-driver/commit/0d81f0506cc4855645154607446a104de86ec6fb))
+
+## [3.0.9](https://github.com/appium/appium-chromium-driver/compare/v3.0.8...v3.0.9) (2026-08-30)
+
+### Miscellaneous Chores
+
+* **deps-dev:** bump @appium/docutils from 2.5.2 to 3.0.0 ([#463](https://github.com/appium/appium-chromium-driver/issues/463)) ([b5abd1d](https://github.com/appium/appium-chromium-driver/commit/b5abd1da7687a5e45fd2ec813b55c57f0c4c8aef))
+
+## [3.0.8](https://github.com/appium/appium-chromium-driver/compare/v3.0.7...v3.0.8) (2026-08-03)
+
+### Miscellaneous Chores
+
+* Integrate oxc and release configs ([#461](https://github.com/appium/appium-chromium-driver/issues/461)) ([379af68](https://github.com/appium/appium-chromium-driver/commit/379af68625f09ca5163c7db2f8386759b764dd84))
+
+## [3.0.7](https://github.com/appium/appium-chromium-driver/compare/v3.0.6...v3.0.7) (2026-07-29)
+
+### Miscellaneous Chores
+
+* **deps:** bump appium-chromedriver from 8.4.22 to 9.0.3 ([#460](https://github.com/appium/appium-chromium-driver/issues/460)) ([d2b4010](https://github.com/appium/appium-chromium-driver/commit/d2b4010ad7dc5e9adcbd94982268eacbf10ba80f))
+
+## [3.0.6](https://github.com/appium/appium-chromium-driver/compare/v3.0.5...v3.0.6) (2026-07-28)
+
+### Miscellaneous Chores
+
+* Update .editorconfig for JavaScript and TypeScript files ([7a5327a](https://github.com/appium/appium-chromium-driver/commit/7a5327accc5e763ee3780395ea8953b543590e16))
+
+## [3.0.5](https://github.com/appium/appium-chromium-driver/compare/v3.0.4...v3.0.5) (2026-07-02)
+
+### Miscellaneous Chores
+
+* **deps-dev:** bump @types/sinon from 21.0.1 to 22.0.0 ([#448](https://github.com/appium/appium-chromium-driver/issues/448)) ([91696ad](https://github.com/appium/appium-chromium-driver/commit/91696ad07c44ba1f70d83f16328adcfa0b2a0498))
+
+## [3.0.4](https://github.com/appium/appium-chromium-driver/compare/v3.0.3...v3.0.4) (2026-07-01)
+
+### Miscellaneous Chores
+
+* downgrade conventional-changelog-conventionalcommits to v9 ([#449](https://github.com/appium/appium-chromium-driver/issues/449)) ([3d61710](https://github.com/appium/appium-chromium-driver/commit/3d6171037c2f54561393e2a300aa561274658c05))
+
+## [3.0.3](https://github.com/appium/appium-chromium-driver/compare/v3.0.2...v3.0.3) (2026-06-30)
+
+## [3.0.2](https://github.com/appium/appium-chromium-driver/compare/v3.0.1...v3.0.2) (2026-06-22)
+
+### Miscellaneous Chores
+
+* **deps-dev:** bump @types/node from 25.9.4 to 26.0.0 ([#441](https://github.com/appium/appium-chromium-driver/issues/441)) ([b845c6c](https://github.com/appium/appium-chromium-driver/commit/b845c6c7783a15194b901a2c7634ba73c3e0bab3))
+
+## [3.0.1](https://github.com/appium/appium-chromium-driver/compare/v3.0.0...v3.0.1) (2026-06-14)
+
+### Bug Fixes
+
+* ESM package manifest ([#439](https://github.com/appium/appium-chromium-driver/issues/439)) ([95349a2](https://github.com/appium/appium-chromium-driver/commit/95349a2a0a5713e7ad17deb865f3ab564127959f))
+
+## [3.0.0](https://github.com/appium/appium-chromium-driver/compare/v2.2.5...v3.0.0) (2026-06-13)
+
+### ⚠ BREAKING CHANGES
+
+* Migrate the package to native ESM ("type": "module", exports map, NodeNext TypeScript output, .js import extensions, appium/driver.js / appium/support.js subpath imports). Consumers using require() against deep or internal paths must switch to ESM import or use the published exports entry point.
+* Chromedriver binaries are no longer stored under node_modules/appium-chromedriver/chromedriver. The default storage location is now the Appium strongbox cache (chromedrivers suffix), consistent with how MSEdge drivers are stored (msedgedrivers). Users who pre-installed Chromedriver into the old path must run appium driver run chromium install-chromedriver again or set appium:executableDir / CHROMEDRIVER_EXECUTABLE_DIR explicitly.
+
+### Features
+
+* Migrate package to ESM ([#438](https://github.com/appium/appium-chromium-driver/issues/438)) ([329ad8d](https://github.com/appium/appium-chromium-driver/commit/329ad8df4746c71312a1d1d280e51ae3c95ab366))
+
 ## [2.2.5](https://github.com/appium/appium-chromium-driver/compare/v2.2.4...v2.2.5) (2026-05-12)
 
 ### Miscellaneous Chores
