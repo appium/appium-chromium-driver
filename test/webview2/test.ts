@@ -49,7 +49,6 @@ async function main(): Promise<void> {
   console.log(`Launching WebView2 app: ${appBinary}`);
   const appProc = spawn(appBinary, [], {
     cwd: path.dirname(appBinary),
-    windowsHide: true,
     env: {
       ...process.env,
       WEBVIEW2_USER_DATA_FOLDER: await mkdtemp(path.join(tmpdir(), 'webview2-smoke-')),
@@ -77,9 +76,7 @@ async function main(): Promise<void> {
       'appium:executable': 'C:\\SeleniumWebDrivers\\EdgeDriver\\msedgedriver.exe',
       'appium:verbose': true,
       'ms:edgeOptions': {
-        binary: appBinary,
         debuggerAddress: `127.0.0.1:${debugPort}`,
-        // args: [`--remote-debugging-port=${debugPort}`],
       },
     };
 
