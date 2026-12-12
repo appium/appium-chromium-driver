@@ -56,8 +56,11 @@ jobs:
       - name: Install WebView2 Runtime
         shell: powershell
         run: |
-          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile "$env:TEMP\wv2setup.exe"
-          Start-Process "$env:TEMP\wv2setup.exe" -ArgumentList '/silent','/install' -Wait
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124701' -OutFile "$env:TEMP\wv2setup.exe"
+          $installer = Start-Process "$env:TEMP\wv2setup.exe" -ArgumentList '/silent','/install' -Wait -PassThru
+          $runtime = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" | Select-Object -Last 1
+          if (!$runtime) { throw "WebView2 Runtime missing after installation (exit $($installer.ExitCode))" }
+          Write-Host "WebView2 Runtime $($runtime.VersionInfo.ProductVersion)"
 
       - name: Build WebView2 API sample
         uses: microsoft/setup-msbuild@v3
@@ -107,7 +110,23 @@ jobs:
           WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: ${{ env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS }}
           WEBVIEW2_ARTIFACT_DIR: ${{ env.WEBVIEW2_ARTIFACT_DIR }}
         run: |
-          node test/webview2/test.ts
+          $test = Start-Process node -ArgumentList 'test/webview2/test.ts' -NoNewWindow -PassThru
+          if (!$test.WaitForExit(20000)) {
+            Add-Type -AssemblyName UIAutomationClient
+            $root = [System.Windows.Automation.AutomationElement]::RootElement
+            $sample = Get-Process WebView2APISample -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($sample) {
+              $condition = New-Object System.Windows.Automation.PropertyCondition(
+                [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $sample.Id)
+              $root.FindAll([System.Windows.Automation.TreeScope]::Children, $condition) | ForEach-Object {
+                Write-Host "Sample window: $($_.Current.Name)"
+                $_.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                  [System.Windows.Automation.Condition]::TrueCondition) | Select-Object -First 30 | ForEach-Object { Write-Host $_.Current.Name }
+              }
+            }
+            $test.WaitForExit()
+          }
+          exit $test.ExitCode
 
       - name: Upload WebView2 test artifacts
         if: always()
