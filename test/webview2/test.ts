@@ -1,5 +1,6 @@
-import {spawn} from 'node:child_process';
-import {writeFile, mkdir} from 'node:fs/promises';
+import {spawn, type ChildProcess} from 'node:child_process';
+import {writeFile, mkdir, mkdtemp} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -14,11 +15,14 @@ if (!webview2Exe) {
 
 const appBinary = path.resolve(webview2Exe);
 
-async function waitForDebuggerEndpoint(port: number, timeoutMs: number = 30000): Promise<void> {
+async function waitForDebuggerEndpoint(port: number, app: ChildProcess, timeoutMs: number = 60000): Promise<void> {
   const endpoint = `http://127.0.0.1:${port}/json/version`;
   const startTime = Date.now();
 
   while (Date.now() - startTime < timeoutMs) {
+    if (app.exitCode !== null || app.signalCode !== null) {
+      throw new Error(`WebView2 sample exited before opening the debugger (${app.exitCode ?? app.signalCode})`);
+    }
     try {
       const response = await fetch(endpoint);
       if (response.ok) {
@@ -44,9 +48,11 @@ async function main(): Promise<void> {
   // eslint-disable-next-line no-console
   console.log(`Launching WebView2 app: ${appBinary}`);
   const appProc = spawn(appBinary, [], {
+    cwd: path.dirname(appBinary),
     windowsHide: true,
     env: {
       ...process.env,
+      WEBVIEW2_USER_DATA_FOLDER: await mkdtemp(path.join(tmpdir(), 'webview2-smoke-')),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}`,
     },
   });
@@ -55,7 +61,7 @@ async function main(): Promise<void> {
     // Wait for the debugger endpoint to be ready
     // It may take longer time, so launchign app though caps
     // is not used here.
-    await waitForDebuggerEndpoint(debugPort);
+    await waitForDebuggerEndpoint(debugPort, appProc);
 
     const appiumPkg = await import('appium');
     const appium = await appiumPkg.main({port: 4780});

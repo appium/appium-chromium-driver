@@ -73,7 +73,7 @@ jobs:
       - name: Run MSBuild
         shell: pwsh
         run: |
-          msbuild "${env:WEBVIEW2_PROJECT}" /p:Configuration=Debug /p:Platform=x64 /m
+          msbuild "${env:WEBVIEW2_PROJECT}" /p:Configuration=Debug /p:Platform=x64 /p:EnableExperimentalApis=false /m
 
       - name: Verify built app exists
         shell: powershell
