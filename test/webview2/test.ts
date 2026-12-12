@@ -58,7 +58,7 @@ async function main(): Promise<void> {
     await waitForDebuggerEndpoint(debugPort);
 
     const appiumPkg = await import('appium');
-    const appium = await appiumPkg.default.main({port: 4780});
+    const appium = await appiumPkg.main({port: 4780});
 
     // WebView2 sample app that will be automated
     // Note: do NOT set 'binary' here since we're launching the app by ourselves
@@ -122,10 +122,11 @@ async function main(): Promise<void> {
 
       const sessionTypePath = path.join(artifactDir, 'session-type.json');
       await writeFile(sessionTypePath, JSON.stringify(sessionType, null, 2));
+      if (!sessionType.hasWebView2Bridge) {
+        throw new Error(`Expected a WebView2 session with chrome.webview.postMessage (details: ${sessionTypePath})`);
+      }
       // eslint-disable-next-line no-console
-      console.log(
-        `Session type: ${sessionType.hasWebView2Bridge ? 'WebView2' : 'MSEdge/Chromium tab'} (details: ${sessionTypePath})`,
-      );
+      console.log(`Session type: WebView2 (details: ${sessionTypePath})`);
 
       // Take a screenshot and save it
       const screenshotData = await driver.takeScreenshot();
