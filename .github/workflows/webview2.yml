@@ -21,12 +21,11 @@ jobs:
     env:
       DOTNET_VERSION: '8.0.x'
       WEBVIEW2_REPO_DIR: WebView2Samples
-      WEBVIEW2_PROJECT: WebView2Samples/GettingStartedGuides/Win32_GettingStarted/WebView2GettingStarted.vcxproj
-      WEBVIEW2_PACKAGES_CONFIG: WebView2Samples/GettingStartedGuides/Win32_GettingStarted/packages.config
-      WEBVIEW2_PACKAGES_DIR: WebView2Samples/GettingStartedGuides/Win32_GettingStarted/packages
-      WEBVIEW2_EXE: WebView2Samples/GettingStartedGuides/Win32_GettingStarted/x64/Release/WebView2GettingStarted.exe
+      WEBVIEW2_PROJECT: WebView2Samples/SampleApps/WebView2APISample/WebView2APISample.vcxproj
+      WEBVIEW2_PACKAGES_CONFIG: WebView2Samples/SampleApps/WebView2APISample/packages.config
+      WEBVIEW2_PACKAGES_DIR: WebView2Samples/SampleApps/packages
+      WEBVIEW2_EXE: WebView2Samples/SampleApps/WebView2APISample/Debug/x64/WebView2APISample.exe
       WEBVIEW2_DEBUG_PORT: '9222'
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --remote-debugging-port=9222
       WEBVIEW2_ARTIFACT_DIR: ${{ github.workspace }}/webview2-test-results
 
     steps:
@@ -54,21 +53,18 @@ jobs:
           path: ${{ env.WEBVIEW2_REPO_DIR }}
 
       - name: Install WebView2 Runtime
-        shell: pwsh
+        shell: powershell
         run: |
-          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124701' -OutFile "$env:TEMP\wv2setup.exe"
-          $installer = Start-Process "$env:TEMP\wv2setup.exe" -ArgumentList '/silent','/install' -Wait -PassThru
-          $runtime = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" | Select-Object -Last 1
-          if (!$runtime) { throw "WebView2 Runtime missing after installation (exit $($installer.ExitCode))" }
-          Write-Host "WebView2 Runtime $($runtime.VersionInfo.ProductVersion)"
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile "$env:TEMP\wv2setup.exe"
+          Start-Process "$env:TEMP\wv2setup.exe" -ArgumentList '/silent','/install' -Wait
 
-      - name: Set up MSBuild
+      - name: Build WebView2 API sample
         uses: microsoft/setup-msbuild@v3
 
       - name: Setup NuGet
         uses: NuGet/setup-nuget@v2
 
-      - name: Restore WebView2 sample packages
+      - name: Restore WebView2 API sample packages
         shell: pwsh
         run: |
           nuget restore "${env:WEBVIEW2_PACKAGES_CONFIG}" -PackagesDirectory "${env:WEBVIEW2_PACKAGES_DIR}"
@@ -76,7 +72,7 @@ jobs:
       - name: Run MSBuild
         shell: pwsh
         run: |
-          msbuild "${env:WEBVIEW2_PROJECT}" /p:Configuration=Release /p:Platform=x64 /m
+          msbuild "${env:WEBVIEW2_PROJECT}" /p:Configuration=Debug /p:Platform=x64 /m
 
       - name: Verify built app exists
         shell: powershell
@@ -102,12 +98,19 @@ jobs:
         run: |
           npm run build
 
+      # Elevated WebView2 hosts on hosted runners read debug arguments from machine policy.
+      - name: Enable local debugging for the WebView2 sample
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name (Split-Path $env:WEBVIEW2_EXE -Leaf) -PropertyType String -Value "--remote-debugging-port=$env:WEBVIEW2_DEBUG_PORT" -Force | Out-Null
+
       - name: Run WebView2 smoke test via appium-chromium-driver
         shell: powershell
         env:
           WEBVIEW2_EXE: ${{ env.WEBVIEW2_EXE }}
           WEBVIEW2_DEBUG_PORT: ${{ env.WEBVIEW2_DEBUG_PORT }}
-          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: ${{ env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS }}
           WEBVIEW2_ARTIFACT_DIR: ${{ env.WEBVIEW2_ARTIFACT_DIR }}
         run: |
           node test/webview2/test.ts

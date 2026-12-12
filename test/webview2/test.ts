@@ -1,6 +1,5 @@
-import {spawn, type ChildProcess} from 'node:child_process';
-import {writeFile, mkdir, mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {spawn} from 'node:child_process';
+import {writeFile, mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -15,31 +14,26 @@ if (!webview2Exe) {
 
 const appBinary = path.resolve(webview2Exe);
 
-async function waitForDebuggerEndpoint(port: number, app: ChildProcess, timeoutMs: number = 60000): Promise<void> {
+async function waitForDebuggerEndpoint(port: number, timeoutMs: number = 30000): Promise<void> {
   const endpoint = `http://127.0.0.1:${port}/json/version`;
   const startTime = Date.now();
-  let lastResult: unknown;
 
   while (Date.now() - startTime < timeoutMs) {
-    if (app.exitCode !== null || app.signalCode !== null) {
-      throw new Error(`WebView2 sample exited before opening the debugger (${app.exitCode ?? app.signalCode})`);
-    }
     try {
       const response = await fetch(endpoint);
-      lastResult = response.status;
       if (response.ok) {
         // eslint-disable-next-line no-console
         console.log(`Debugger endpoint ready at ${endpoint}`);
         return;
       }
-    } catch (err) {
-      lastResult = err instanceof Error ? (err.cause ?? err.message) : err;
+    } catch {
+      // Endpoint not ready yet, retry
     }
 
     await sleep(500);
   }
 
-  throw new Error(`Timed out waiting for debugger endpoint at ${endpoint} (last result: ${String(lastResult)})`);
+  throw new Error(`Timed out waiting for debugger endpoint at ${endpoint}`);
 }
 
 async function main(): Promise<void> {
@@ -49,14 +43,11 @@ async function main(): Promise<void> {
   // Start the WebView2 app with remote debugging port
   // eslint-disable-next-line no-console
   console.log(`Launching WebView2 app: ${appBinary}`);
-  const profile = await mkdtemp(path.join(tmpdir(), 'webview2-smoke-'));
-  const logFile = path.resolve(artifactDir, 'runtime.log');
   const appProc = spawn(appBinary, [], {
-    cwd: path.dirname(appBinary),
+    windowsHide: true,
     env: {
       ...process.env,
-      WEBVIEW2_USER_DATA_FOLDER: profile,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort} --enable-logging --log-file="${logFile}"`,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}`,
     },
   });
 
@@ -64,7 +55,7 @@ async function main(): Promise<void> {
     // Wait for the debugger endpoint to be ready
     // It may take longer time, so launchign app though caps
     // is not used here.
-    await waitForDebuggerEndpoint(debugPort, appProc);
+    await waitForDebuggerEndpoint(debugPort);
 
     const appiumPkg = await import('appium');
     const appium = await appiumPkg.main({port: 4780});
@@ -156,18 +147,6 @@ async function main(): Promise<void> {
       }
       await appium.close();
     }
-  } catch (err) {
-    const {execFileSync} = await import('node:child_process');
-    execFileSync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-Command',
-        `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq ${appProc.pid} -or $_.Name -eq 'msedgewebview2.exe' } | Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-List; Get-NetTCPConnection -LocalPort ${debugPort} -ErrorAction SilentlyContinue; exit 0`,
-      ],
-      {stdio: 'inherit'},
-    );
-    throw err;
   } finally {
     if (!appProc.killed) {
       appProc.kill();
