@@ -9,8 +9,6 @@ jobs:
     timeout-minutes: 30
 
     env:
-      DOTNET_VERSION: '11.0.x'
-      WEBVIEW2_REPO_DIR: WebView2Samples
       WEBVIEW2_PROJECT: WebView2Samples/SampleApps/WebView2APISample/WebView2APISample.vcxproj
       WEBVIEW2_PACKAGES_CONFIG: WebView2Samples/SampleApps/WebView2APISample/packages.config
       WEBVIEW2_PACKAGES_DIR: WebView2Samples/SampleApps/packages
@@ -27,83 +25,47 @@ jobs:
         with:
           node-version: lts/*
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6.1.0
-        with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
-
       - name: Install repo deps
-        shell: powershell
         run: npm install
 
       - name: Checkout WebView2Samples
         uses: actions/checkout@v7.0.1
         with:
           repository: MicrosoftEdge/WebView2Samples
-          path: ${{ env.WEBVIEW2_REPO_DIR }}
+          path: WebView2Samples
 
       - name: Install WebView2 Runtime
-        shell: powershell
         run: |
           Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile "$env:TEMP\wv2setup.exe"
           Start-Process "$env:TEMP\wv2setup.exe" -ArgumentList '/silent','/install' -Wait
 
-      - name: Build WebView2 API sample
+      - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v3
 
       - name: Setup NuGet
         uses: NuGet/setup-nuget@v4.0
 
       - name: Restore WebView2 API sample packages
-        shell: pwsh
         run: |
           nuget restore "${env:WEBVIEW2_PACKAGES_CONFIG}" -PackagesDirectory "${env:WEBVIEW2_PACKAGES_DIR}"
 
       - name: Run MSBuild
-        shell: pwsh
         run: |
           msbuild "${env:WEBVIEW2_PROJECT}" /p:Configuration=Debug /p:Platform=x64 /m
 
-      - name: Verify built app exists
-        shell: powershell
-        run: |
-          if (!(Test-Path "${env:WEBVIEW2_EXE}")) {
-            Write-Error "Built executable not found at ${env:WEBVIEW2_EXE}"
-          }
-          Get-Item "${env:WEBVIEW2_EXE}" | Format-List FullName,Length
-
-      - name: Configure Appium Server
-        shell: bash
-        run: |
-          appium_ver=$(node -p "require('./package.json').peerDependencies?.appium")
-          npm install -g "appium@$appium_ver"
-          cwd=$(pwd)
-          pushd "$cwd"
-          cd ~
-          appium driver install --source=local "$cwd"
-          popd
-
-      - name: Build TypeScript
-        shell: powershell
-        run: |
-          npm run build
+      - name: Register the local Chromium driver with Appium
+        working-directory: ${{ runner.temp }}
+        run: '& "$env:GITHUB_WORKSPACE/node_modules/.bin/appium.cmd" driver install --source=local "$env:GITHUB_WORKSPACE"'
 
       # Elevated WebView2 hosts on hosted runners read debug arguments from machine policy.
       - name: Enable local debugging for the WebView2 sample
-        shell: pwsh
         run: |
           $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item -Path $key -Force | Out-Null
           New-ItemProperty -Path $key -Name (Split-Path $env:WEBVIEW2_EXE -Leaf) -PropertyType String -Value "--remote-debugging-port=$env:WEBVIEW2_DEBUG_PORT" -Force | Out-Null
 
       - name: Run WebView2 smoke test via appium-chromium-driver
-        shell: powershell
-        env:
-          WEBVIEW2_EXE: ${{ env.WEBVIEW2_EXE }}
-          WEBVIEW2_DEBUG_PORT: ${{ env.WEBVIEW2_DEBUG_PORT }}
-          WEBVIEW2_ARTIFACT_DIR: ${{ env.WEBVIEW2_ARTIFACT_DIR }}
-        run: |
-          node test/webview2/test.ts
+        run: node --test build/test/webview2/test.js
 
       - name: Upload WebView2 test artifacts
         if: always()
