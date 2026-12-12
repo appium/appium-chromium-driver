@@ -1,8 +1,8 @@
+import {spawn} from 'node:child_process';
+import {writeFile, mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
-import {spawn} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {writeFile, mkdir} from 'node:fs/promises';
 
 const webview2Exe = process.env.WEBVIEW2_EXE;
 const debugPort = Number(process.env.WEBVIEW2_DEBUG_PORT ?? 9222);
@@ -104,9 +104,7 @@ async function main(): Promise<void> {
           };
         };
 
-        const hasWebView2Bridge = Boolean(
-          win.chrome?.webview && typeof win.chrome.webview.postMessage === 'function',
-        );
+        const hasWebView2Bridge = Boolean(win.chrome?.webview && typeof win.chrome.webview.postMessage === 'function');
         const brands = win.navigator.userAgentData?.brands ?? [];
 
         return {
