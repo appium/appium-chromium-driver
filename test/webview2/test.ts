@@ -19,7 +19,8 @@ it('attaches to the WebView2 sample and captures its page', async () => {
   const sample = new SubProcess(path.resolve(WEBVIEW2_EXE), [], {
     env: {...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${WEBVIEW2_DEBUG_PORT}`},
   });
-  await sample.start();
+  // The GUI sample has no startup output. Its debugger endpoint signals readiness.
+  await sample.start(0);
   try {
     await waitForCondition(
       () =>
