@@ -2,16 +2,6 @@ name: webview2-sample-smoke
 
 on:
   workflow_dispatch:
-  schedule:
-    # Runs weekly at 12:00 AM UTC on Sundays
-    - cron: '0 0 * * 0'
-
-  # todo: remove
-  pull_request:
-    branches:
-      - main
-    paths-ignore:
-      - '*.md'
 
 jobs:
   webview2-smoke:
@@ -19,7 +9,7 @@ jobs:
     timeout-minutes: 30
 
     env:
-      DOTNET_VERSION: '8.0.x'
+      DOTNET_VERSION: '11.0.x'
       WEBVIEW2_REPO_DIR: WebView2Samples
       WEBVIEW2_PROJECT: WebView2Samples/SampleApps/WebView2APISample/WebView2APISample.vcxproj
       WEBVIEW2_PACKAGES_CONFIG: WebView2Samples/SampleApps/WebView2APISample/packages.config
@@ -30,15 +20,15 @@ jobs:
 
     steps:
       - name: Checkout appium-chromium-driver
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7.0.1
 
       - name: Use Node.js LTS
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: lts/*
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v5
+        uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -47,7 +37,7 @@ jobs:
         run: npm install
 
       - name: Checkout WebView2Samples
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7.0.1
         with:
           repository: MicrosoftEdge/WebView2Samples
           path: ${{ env.WEBVIEW2_REPO_DIR }}
@@ -62,7 +52,7 @@ jobs:
         uses: microsoft/setup-msbuild@v3
 
       - name: Setup NuGet
-        uses: NuGet/setup-nuget@v2
+        uses: NuGet/setup-nuget@v4.0
 
       - name: Restore WebView2 API sample packages
         shell: pwsh
@@ -117,7 +107,7 @@ jobs:
 
       - name: Upload WebView2 test artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: webview2-test-results
           path: ${{ env.WEBVIEW2_ARTIFACT_DIR }}
