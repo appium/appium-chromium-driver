@@ -1,0 +1,76 @@
+name: webview2-sample-smoke
+
+on:
+  workflow_dispatch:
+
+jobs:
+  webview2-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    env:
+      WEBVIEW2_PROJECT: WebView2Samples/SampleApps/WebView2APISample/WebView2APISample.vcxproj
+      WEBVIEW2_PACKAGES_CONFIG: WebView2Samples/SampleApps/WebView2APISample/packages.config
+      WEBVIEW2_PACKAGES_DIR: WebView2Samples/SampleApps/packages
+      WEBVIEW2_EXE: WebView2Samples/SampleApps/WebView2APISample/Debug/x64/WebView2APISample.exe
+      WEBVIEW2_DEBUG_PORT: '9222'
+      WEBVIEW2_ARTIFACT_DIR: ${{ github.workspace }}/webview2-test-results
+
+    steps:
+      - name: Checkout appium-chromium-driver
+        uses: actions/checkout@v7.0.1
+
+      - name: Use Node.js LTS
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: lts/*
+
+      - name: Install repo deps
+        run: npm install
+
+      - name: Checkout WebView2Samples
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: MicrosoftEdge/WebView2Samples
+          path: WebView2Samples
+
+      - name: Install WebView2 Runtime
+        run: |
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile "$env:TEMP\wv2setup.exe"
+          Start-Process "$env:TEMP\wv2setup.exe" -ArgumentList '/silent','/install' -Wait
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v4.0
+
+      - name: Restore WebView2 API sample packages
+        run: |
+          nuget restore "${env:WEBVIEW2_PACKAGES_CONFIG}" -PackagesDirectory "${env:WEBVIEW2_PACKAGES_DIR}"
+
+      - name: Run MSBuild
+        run: |
+          msbuild "${env:WEBVIEW2_PROJECT}" /p:Configuration=Debug /p:Platform=x64 /m
+
+      - name: Register the local Chromium driver with Appium
+        working-directory: ${{ runner.temp }}
+        run: '& "$env:GITHUB_WORKSPACE/node_modules/.bin/appium.cmd" driver install --source=local "$env:GITHUB_WORKSPACE"'
+
+      # Elevated WebView2 hosts on hosted runners read debug arguments from machine policy.
+      - name: Enable local debugging for the WebView2 sample
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name (Split-Path $env:WEBVIEW2_EXE -Leaf) -PropertyType String -Value "--remote-debugging-port=$env:WEBVIEW2_DEBUG_PORT" -Force | Out-Null
+
+      - name: Run WebView2 smoke test via appium-chromium-driver
+        run: node --test build/test/webview2/test.js
+
+      - name: Upload WebView2 test artifacts
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: webview2-test-results
+          path: ${{ env.WEBVIEW2_ARTIFACT_DIR }}
+          if-no-files-found: error
