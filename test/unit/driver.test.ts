@@ -71,4 +71,37 @@ describe('driver', () => {
       sinon.assert.calledWith(isFeatureEnabled, ALLOW_ANY_EXECUTABLE_FEATURE);
     });
   });
+
+  describe('createSession cleanup', () => {
+    it('deletes the session and stops Chromedriver when startup fails', async () => {
+      const driver = new ChromiumDriver();
+      const deleteSession = sinon.spy(driver, 'deleteSession');
+      sinon.stub(driver, 'startChromedriverSession').rejects(new Error('chromedriver failed to start'));
+
+      await assert.rejects(
+        driver.createSession({
+          alwaysMatch: {platformName: 'linux', browserName: 'chrome'},
+          firstMatch: [{}],
+        } as any),
+        /chromedriver failed to start/,
+      );
+
+      sinon.assert.calledOnce(deleteSession);
+      assert.equal(driver.sessionId, null);
+    });
+
+    it('preserves the original startup error if session cleanup also fails', async () => {
+      const driver = new ChromiumDriver();
+      sinon.stub(driver, 'startChromedriverSession').rejects(new Error('original startup error'));
+      sinon.stub(driver, 'deleteSession').rejects(new Error('cleanup error'));
+
+      await assert.rejects(
+        driver.createSession({
+          alwaysMatch: {platformName: 'linux', browserName: 'chrome'},
+          firstMatch: [{}],
+        } as any),
+        /original startup error/,
+      );
+    });
+  });
 });
