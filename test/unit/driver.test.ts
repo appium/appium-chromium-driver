@@ -72,6 +72,31 @@ describe('driver', () => {
     });
   });
 
+  describe('session capabilities', () => {
+    for (const platformName of ['Linux', 'WINDOWS', 'mac']) {
+      it(`sends the platform name '${platformName}' to Chromedriver in lower case`, async () => {
+        const driver = new ChromiumDriver();
+        sinon.stub(driver as any, 'getChromedriverOpts').resolves({});
+        const start = sinon.stub(Chromedriver.prototype, 'start').resolves({});
+        sinon.stub(Chromedriver.prototype, 'stop').resolves();
+
+        await driver.createSession({
+          alwaysMatch: {platformName, browserName: 'chrome'},
+          firstMatch: [{}],
+        } as any);
+        try {
+          sinon.assert.calledOnce(start);
+          assert.deepEqual(start.firstCall.args[0], {
+            platformName: platformName.toLowerCase(),
+            browserName: 'chrome',
+          });
+        } finally {
+          await driver.deleteSession();
+        }
+      });
+    }
+  });
+
   describe('createSession cleanup', () => {
     it('deletes the session and stops Chromedriver when startup fails', async () => {
       const driver = new ChromiumDriver();
