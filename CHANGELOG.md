@@ -1,3 +1,9 @@
+## [5.1.5](https://github.com/appium/appium-chromium-driver/compare/v5.1.4...v5.1.5) (2026-12-29)
+
+### Miscellaneous Chores
+
+* remove unused @appium/support dependency ([#501](https://github.com/appium/appium-chromium-driver/issues/501)) ([6db000f](https://github.com/appium/appium-chromium-driver/commit/6db000f40c818eb660c46564f5e92426b7d2bc28))
+
 ## [5.1.4](https://github.com/appium/appium-chromium-driver/compare/v5.1.3...v5.1.4) (2026-12-29)
 
 ### Bug Fixes
