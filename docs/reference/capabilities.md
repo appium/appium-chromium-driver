@@ -94,6 +94,12 @@ Custom path to a `chromedriver`/`msedgedriver` binary. This capability is subjec
 Custom path to a directory containing `chromedriver`/`msedgedriver` binaries. This capability is
 subject to [executable verification rules](./insecure-features.md#chromedriver_allow_any_executable).
 
+For Microsoft Edge, `appium:autodownloadEnabled` stores new drivers in `<version>/` subfolders of this
+directory. Drivers in such subfolders are matched against the browser version. If none of them fits,
+another one is downloaded, unless `appium:disableBuildCheck` is set. If the driver with the shortest
+path is anywhere else in this directory, it is used as is. To pin a driver, set `appium:executable`,
+or disable `appium:autodownloadEnabled` if it is the only one in this directory.
+
 ### verbose
 
 | Name | Type | Default |

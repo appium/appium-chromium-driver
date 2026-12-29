@@ -42,9 +42,9 @@ export class Version {
     return this.rawVersion.split('.').slice(0, 3).join('.') === other.rawVersion.split('.').slice(0, 3).join('.');
   }
 
-  /** The patch component used to order compatible cached versions. */
-  get patch(): number {
-    return Number(this.rawVersion.split('.')[3]);
+  /** Compare two versions, for example to sort them. The result is negative if this version is older. */
+  compareTo(other: Version): number {
+    return this.rawVersion.localeCompare(other.rawVersion, 'en', {numeric: true});
   }
 
   /**

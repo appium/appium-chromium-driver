@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {describe, it, afterEach, beforeEach} from 'node:test';
 
+import type {AppiumLogger} from '@appium/types';
 import {fs} from 'appium/support.js';
 import sinon from 'sinon';
 
@@ -202,6 +203,120 @@ describe('custom Edge driver directory', () => {
     await writeDriver(path.join('156.0.4314.5', 'edgedriver_linux64'));
     assert.equal(await determineDriverExecutable({browserName: 'msedge', executableDir}, browserVersionInfo), cached);
     sinon.assert.notCalled(installDriverFromCdnStub);
+  });
+
+  describe('if the latest driver is for another build of the same major version', () => {
+    const olderBrowser = '159.0.4399.10';
+    const olderBrowserInfo = {info: {Browser: olderBrowser}} as BrowserInfo;
+
+    beforeEach(() => {
+      installDriverFromCdnStub.callsFake(async ({version}) => await writeDriver(version));
+    });
+
+    for (const customDir of [true, false]) {
+      it(`installs the one of the browser version into ${customDir ? 'a custom' : 'the default'} directory`, async () => {
+        const opts = {browserName: 'msedge', executableDir: customDir ? executableDir : undefined};
+        sinon.stub(fs, 'glob').resolves([]);
+        await determineDriverExecutable(opts, olderBrowserInfo);
+        sinon.assert.calledOnceWithExactly(installDriverFromCdnStub, {
+          browser: 'edge',
+          version: olderBrowser,
+          destination: path.join(customDir ? executableDir : getDefaultDriverDir(), olderBrowser, name),
+        });
+      });
+    }
+
+    it('reuses it in the next session without network access', async () => {
+      const installed = await determineDriverExecutable({browserName: 'msedge', executableDir}, olderBrowserInfo);
+      fetchStub.rejects(new Error('offline'));
+      assert.equal(
+        await determineDriverExecutable({browserName: 'msedge', executableDir}, olderBrowserInfo),
+        installed,
+      );
+      sinon.assert.calledOnce(fetchStub);
+      sinon.assert.calledOnce(installDriverFromCdnStub);
+    });
+
+    it('installs the latest one if the browser version has no driver', async () => {
+      installDriverFromCdnStub.withArgs(sinon.match({version: olderBrowser})).rejects(new Error('status 404'));
+      assert.equal(
+        await determineDriverExecutable({browserName: 'msedge', executableDir}, olderBrowserInfo),
+        path.join(executableDir, browserVersion, name),
+      );
+    });
+  });
+
+  describe('if the download fails', () => {
+    const log = {warn: sinon.stub()} as unknown as AppiumLogger;
+
+    beforeEach(() => {
+      (log.warn as sinon.SinonStub).reset();
+      fetchStub.rejects(new Error('offline'));
+    });
+
+    it('uses the newest driver of the same major version and logs a warning', async () => {
+      await writeDriver('159.0.4378.9');
+      const newest = await writeDriver('159.0.4378.10');
+      await writeDriver('160.0.4443.13');
+      assert.equal(
+        await determineDriverExecutable({browserName: 'msedge', executableDir}, browserVersionInfo, true, log),
+        newest,
+      );
+      sinon.assert.calledOnceWithExactly(log.warn as sinon.SinonStub, sinon.match(/offline/));
+    });
+
+    it('throws if there is only a driver of another major version', async () => {
+      await assert.rejects(
+        determineDriverExecutable({browserName: 'msedge', executableDir}, browserVersionInfo, true, log),
+        /offline/,
+      );
+      sinon.assert.notCalled(log.warn as sinon.SinonStub);
+    });
+  });
+
+  it('prefers a compatible download if autodownload is disabled', async () => {
+    const cached = await writeDriver('159.0.4402.720');
+    assert.equal(
+      await determineDriverExecutable({browserName: 'msedge', executableDir}, browserVersionInfo, false),
+      cached,
+    );
+    sinon.assert.notCalled(fetchStub);
+  });
+
+  for (const [reason, opts, autodownload] of [
+    ['autodownload is disabled', {}, false],
+    ['the build check is disabled', {disableBuildCheck: true}, true],
+  ] as const) {
+    it(`prefers a driver of the same major version over a newer one if ${reason}`, async () => {
+      const sameMajor = await writeDriver('159.0.4393.0');
+      await writeDriver('160.0.4443.35');
+      assert.equal(
+        await determineDriverExecutable(
+          {browserName: 'msedge', executableDir, ...opts},
+          browserVersionInfo,
+          autodownload,
+        ),
+        sameMajor,
+      );
+      sinon.assert.notCalled(fetchStub);
+    });
+  }
+
+  it('prefers the newest download if the browser version is unknown', async () => {
+    const newest = await writeDriver('159.0.4402.720');
+    await writeDriver('99.0.1150.39');
+    assert.equal(await determineDriverExecutable({browserName: 'msedge', executableDir}), newest);
+  });
+
+  it('does not replace a driver if the build check is disabled', async () => {
+    assert.equal(
+      await determineDriverExecutable(
+        {browserName: 'msedge', executableDir, disableBuildCheck: true},
+        browserVersionInfo,
+      ),
+      oldDriver,
+    );
+    sinon.assert.notCalled(fetchStub);
   });
 
   for (const [reason, info, autodownload] of [

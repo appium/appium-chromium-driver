@@ -211,7 +211,7 @@ export class ChromiumDriver
         discoverBrowserVersion: async (browserBinary?: string) =>
           await msedge.discoverMsEdgeBrowserVersion(browserBinary),
         resolveExecutable: async (browserVersionInfo, isAutodownloadEnabled) =>
-          await msedge.determineDriverExecutable(this.opts, browserVersionInfo, isAutodownloadEnabled),
+          await msedge.determineDriverExecutable(this.opts, browserVersionInfo, isAutodownloadEnabled, this.log),
         getDefaultExecutableDir: () => msedge.getDefaultDriverDir(),
       };
     }

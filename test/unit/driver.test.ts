@@ -21,8 +21,8 @@ class TestDriver extends ChromiumDriver {
     return (this as unknown as {getChromedriverOpts(): Promise<ChromedriverOpts>}).getChromedriverOpts();
   }
 
-  getExecutableExposed(): Promise<string | undefined> {
-    return (this as unknown as ExecutableTestAccess).getExecutable();
+  getExecutableExposed(browserVersionInfo?: BrowserInfo): Promise<string | undefined> {
+    return (this as unknown as ExecutableTestAccess).getExecutable(browserVersionInfo);
   }
 }
 
@@ -48,6 +48,19 @@ describe('driver', () => {
     const driver = new TestDriver();
     driver.setOpts({browserName: 'msedge', executableDir: '/tmp/msedgedrivers'});
     assert.equal(await driver.getExecutableExposed(), '/auto/msedgedriver');
+  });
+
+  it('logs a warning if the Edge driver cannot be downloaded and another one is used', async () => {
+    const existing = '/tmp/msedgedrivers/159.0.4393.0/msedgedriver';
+    sinon.stub(fs, 'glob').resolves([existing]);
+    sinon.stub(fs, 'stat').resolves({isFile: () => true} as Awaited<ReturnType<typeof fs.stat>>);
+    sinon.stub(fs, 'isExecutable').resolves(true);
+    sinon.stub(globalThis, 'fetch').rejects(new Error('offline'));
+    const driver = new TestDriver();
+    const warn = sinon.stub(driver.log, 'warn');
+    driver.setOpts({browserName: 'msedge', executableDir: '/tmp/msedgedrivers'});
+    assert.equal(await driver.getExecutableExposed({info: {Browser: '159.0.4402.72'}} as BrowserInfo), existing);
+    sinon.assert.calledOnceWithExactly(warn, sinon.match(/offline/));
   });
 
   it('keeps Chrome executable unresolved when no explicit executable set', async () => {

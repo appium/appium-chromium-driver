@@ -29,25 +29,24 @@ async function filterFiles(paths: string[]): Promise<string[]> {
   return paths.filter((_, i) => flags[i]);
 }
 
-/** Find a compatible executable in the versioned cache. */
+/** Find the newest executable in the versioned cache whose version is accepted. */
 export async function locateCachedDriverExecutable(
   executableDir: string,
   executableName: string,
-  browserVersion: Version,
+  isAccepted: (version: Version) => boolean,
 ): Promise<string | null> {
   const candidates = await fs.glob(`*/${executableName}`, {
     cwd: executableDir,
     absolute: true,
   });
-  // Edge requires the first three version components to match. The directory name
-  // records the downloaded version; prefer the newest compatible patch.
-  const compatible = (await filterFiles(candidates))
+  // The directory name records the downloaded version
+  const accepted = (await filterFiles(candidates))
     .flatMap((executable) => {
       const version = Version.tryFrom(path.basename(path.dirname(executable)));
-      return version?.isCompatibleWith(browserVersion) ? [{executable, version}] : [];
+      return version && isAccepted(version) ? [{executable, version}] : [];
     })
-    .sort((a, b) => b.version.patch - a.version.patch);
-  for (const {executable} of compatible) {
+    .sort((a, b) => b.version.compareTo(a.version));
+  for (const {executable} of accepted) {
     if (await fs.isExecutable(executable)) {
       return executable;
     }
