@@ -86,11 +86,20 @@ export class ChromiumDriver
     w3cCapabilities: W3CChromiumDriverCaps,
   ): Promise<DefaultCreateSessionResult<CDConstraints>> {
     const [sessionId] = await super.createSession(w3cCapabilities);
-    const returnedCaps = await this.startChromedriverSession();
-    if (returnedCaps.webSocketUrl) {
-      this._bidiProxyUrl = String(returnedCaps.webSocketUrl);
+    try {
+      const returnedCaps = await this.startChromedriverSession();
+      if (returnedCaps.webSocketUrl) {
+        this._bidiProxyUrl = String(returnedCaps.webSocketUrl);
+      }
+      return [sessionId, returnedCaps];
+    } catch (err) {
+      try {
+        await this.deleteSession(sessionId);
+      } catch (cleanupErr) {
+        this.log.warn(`Failed to clean up session after startup error: ${(cleanupErr as Error).message}`);
+      }
+      throw err;
     }
-    return [sessionId, returnedCaps];
   }
 
   async startChromedriverSession(): Promise<ChromiumDriverCaps> {
