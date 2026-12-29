@@ -22,8 +22,10 @@ interface DriverResolveOpts {
  * Determine the MSEdgeDriver executable path for the current session request.
  * It returns opts.executable if it is provided.
  * If not, it checks whether the browser is Microsoft Edge and returns undefined for non-Edge sessions.
- * For Edge sessions it selects an existing executable from opts.executableDir. Otherwise, it reuses
- * a compatible driver from the default cache before downloading when autodownload is enabled.
+ * For Edge sessions it selects an existing executable from opts.executableDir. An executable in a <version>
+ * folder there counts as a download, so it must be compatible with the browser if autodownload is enabled
+ * and the browser version is known.
+ * Otherwise, it reuses a compatible driver from the cache before downloading when autodownload is enabled.
  * If any step fails for a Microsoft Edge session, it throws an error.
  * @param opts The options for resolving the driver executable.
  * @param browserVersionInfo The information about the browser version.
@@ -45,17 +47,21 @@ export async function determineDriverExecutable(
   }
 
   const executableName = getDriverExecutableName();
+  const browserVersionStr = browserVersionInfo?.info?.Browser;
   if (opts.executableDir) {
     const explicitExecutable = await locateDriverExecutableInDir(opts.executableDir, executableName);
-    if (explicitExecutable) {
+    // Autodownload stores drivers in <version> folders. These must match the browser, the rest is up to the user.
+    const isDownload =
+      !!explicitExecutable && !!Version.tryFrom(path.relative(opts.executableDir, path.dirname(explicitExecutable)));
+    const canMatchVersion = isAutodownloadEnabled && !!browserVersionStr && !!Version.tryFrom(browserVersionStr);
+    if (explicitExecutable && !(isDownload && canMatchVersion)) {
       return explicitExecutable;
     }
   }
 
-  const browserVersionStr = browserVersionInfo?.info?.Browser;
   const browserVersion = browserVersionStr ? Version.from(browserVersionStr) : undefined;
   const executableDir = opts.executableDir || getDefaultMsEdgeDriverDir();
-  if (!opts.executableDir && browserVersion) {
+  if (browserVersion) {
     const cachedExecutable = await locateCachedDriverExecutable(executableDir, executableName, browserVersion);
     if (cachedExecutable) {
       return cachedExecutable;

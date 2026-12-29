@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {mkdtemp} from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {describe, it, afterEach, beforeEach} from 'node:test';
 
@@ -12,15 +14,15 @@ import {resetModuleMocks, installDriverFromCdnStub} from '../helpers/module-mock
 const {determineDriverExecutable, getDefaultDriverDir} = await import('../../../lib/msedge/index.js');
 const {getDriverExecutableName, getReleaseChannel} = await import('../../../lib/msedge/platform.js');
 
+afterEach(() => {
+  resetModuleMocks();
+  sinon.restore();
+});
+
 describe('msedge index orchestrator domain', () => {
   beforeEach(() => {
     // Globbed paths are fake; treat them all as regular files.
     sinon.stub(fs, 'stat').resolves({isFile: () => true} as Awaited<ReturnType<typeof fs.stat>>);
-  });
-
-  afterEach(() => {
-    resetModuleMocks();
-    sinon.restore();
   });
 
   const browserVersionInfo = {info: {Browser: '147.0.3179.85'}} as BrowserInfo;
@@ -135,4 +137,85 @@ describe('msedge index orchestrator domain', () => {
       /Failed to resolve MSEdgeDriver executable for Edge version '147\.0\.3179\.85'.*status 404/,
     );
   });
+});
+
+describe('custom Edge driver directory', () => {
+  const browserVersion = '159.0.4402.72';
+  const browserVersionInfo = {info: {Browser: browserVersion}} as BrowserInfo;
+  const name = getDriverExecutableName();
+  let executableDir: string;
+  let oldDriver: string;
+  let fetchStub: sinon.SinonStub;
+
+  async function writeDriver(subdir: string) {
+    const dir = path.join(executableDir, subdir);
+    await fs.mkdirp(dir);
+    const executable = path.join(dir, name);
+    await fs.writeFile(executable, 'cached executable', {mode: 0o755});
+    return executable;
+  }
+
+  beforeEach(async () => {
+    executableDir = await mkdtemp(path.join(os.tmpdir(), 'msedge-cache-'));
+    oldDriver = await writeDriver('156.0.4314.5');
+    fetchStub = sinon.stub(globalThis, 'fetch').resolves(new Response(browserVersion));
+  });
+
+  afterEach(async () => {
+    await fs.rimraf(executableDir);
+  });
+
+  it('downloads a compatible driver after a browser upgrade', async () => {
+    const destination = path.join(executableDir, browserVersion, name);
+    installDriverFromCdnStub.resolves(destination);
+    assert.equal(
+      await determineDriverExecutable({browserName: 'msedge', executableDir}, browserVersionInfo),
+      destination,
+    );
+    sinon.assert.calledOnceWithExactly(installDriverFromCdnStub, {
+      browser: 'edge',
+      version: browserVersion,
+      destination,
+    });
+  });
+
+  it('reuses a compatible download after a browser upgrade', async () => {
+    const cached = await writeDriver('159.0.4402.98');
+    assert.equal(await determineDriverExecutable({browserName: 'msedge', executableDir}, browserVersionInfo), cached);
+    sinon.assert.notCalled(fetchStub);
+    sinon.assert.notCalled(installDriverFromCdnStub);
+  });
+
+  for (const subdir of ['', 'current']) {
+    it(`prefers a user-supplied driver in ${subdir || 'the root'} over a compatible download`, async () => {
+      await writeDriver(browserVersion);
+      const manual = await writeDriver(subdir);
+      assert.equal(await determineDriverExecutable({browserName: 'msedge', executableDir}, browserVersionInfo), manual);
+      sinon.assert.notCalled(fetchStub);
+      sinon.assert.notCalled(installDriverFromCdnStub);
+    });
+  }
+
+  it('prefers a compatible download over drivers with a longer path', async () => {
+    const cached = await writeDriver(browserVersion);
+    await writeDriver('edgedriver_linux64_backup');
+    await writeDriver(path.join('156.0.4314.5', 'edgedriver_linux64'));
+    assert.equal(await determineDriverExecutable({browserName: 'msedge', executableDir}, browserVersionInfo), cached);
+    sinon.assert.notCalled(installDriverFromCdnStub);
+  });
+
+  for (const [reason, info, autodownload] of [
+    ['autodownload is disabled', browserVersionInfo, false],
+    ['the browser version is unknown', undefined, true],
+    ['the browser version is unrecognized', {info: {Browser: 'unknown'}} as BrowserInfo, true],
+  ] as const) {
+    it(`keeps the old driver when ${reason}`, async () => {
+      assert.equal(
+        await determineDriverExecutable({browserName: 'msedge', executableDir}, info, autodownload),
+        oldDriver,
+      );
+      sinon.assert.notCalled(fetchStub);
+      sinon.assert.notCalled(installDriverFromCdnStub);
+    });
+  }
 });

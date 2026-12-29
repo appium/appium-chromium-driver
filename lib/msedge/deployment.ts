@@ -14,8 +14,6 @@ export async function locateDriverExecutableInDir(
   executableDir: string,
   executableName: string,
 ): Promise<string | null> {
-  // TODO: change to check the version instead of file existence as a followup.
-  // https://github.com/appium/appium-chromium-driver/issues/423
   const candidates = await fs.glob(`**/${executableName}`, {
     cwd: executableDir,
     absolute: true,
