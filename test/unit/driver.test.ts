@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {describe, it, afterEach} from 'node:test';
 
-import type {ChromedriverOpts} from 'appium-chromedriver';
+import {Chromedriver, type ChromedriverOpts} from 'appium-chromedriver';
 import {fs} from 'appium/support.js';
 import sinon from 'sinon';
 
@@ -69,6 +69,42 @@ describe('driver', () => {
       const isFeatureEnabled = sinon.stub(driver, 'isFeatureEnabled').returns(true);
       assert.equal((await driver.getChromedriverOptsExposed()).allowUnverifiedExecutable, true);
       sinon.assert.calledWith(isFeatureEnabled, ALLOW_ANY_EXECUTABLE_FEATURE);
+    });
+  });
+
+  describe('createSession cleanup', () => {
+    it('deletes the session and stops Chromedriver when startup fails', async () => {
+      const driver = new ChromiumDriver();
+      const deleteSession = sinon.spy(driver, 'deleteSession');
+      sinon.stub(driver as any, 'getChromedriverOpts').resolves({});
+      sinon.stub(Chromedriver.prototype, 'start').rejects(new Error('chromedriver failed to start'));
+      const stop = sinon.stub(Chromedriver.prototype, 'stop').resolves();
+
+      await assert.rejects(
+        driver.createSession({
+          alwaysMatch: {platformName: 'linux', browserName: 'chrome'},
+          firstMatch: [{}],
+        } as any),
+        /chromedriver failed to start/,
+      );
+
+      sinon.assert.calledOnce(deleteSession);
+      sinon.assert.calledOnce(stop);
+      assert.equal(driver.sessionId, null);
+    });
+
+    it('preserves the original startup error if session cleanup also fails', async () => {
+      const driver = new ChromiumDriver();
+      sinon.stub(driver, 'startChromedriverSession').rejects(new Error('original startup error'));
+      sinon.stub(driver, 'deleteSession').rejects(new Error('cleanup error'));
+
+      await assert.rejects(
+        driver.createSession({
+          alwaysMatch: {platformName: 'linux', browserName: 'chrome'},
+          firstMatch: [{}],
+        } as any),
+        /original startup error/,
+      );
     });
   });
 });
