@@ -1,3 +1,9 @@
+## [5.1.6](https://github.com/appium/appium-chromium-driver/compare/v5.1.5...v5.1.6) (2026-12-29)
+
+### Bug Fixes
+
+* send platformName to the browser driver in lower case ([#503](https://github.com/appium/appium-chromium-driver/issues/503)) ([d90f63b](https://github.com/appium/appium-chromium-driver/commit/d90f63b2224d4f0c183e04ce226784492c79b182))
+
 ## [5.1.5](https://github.com/appium/appium-chromium-driver/compare/v5.1.4...v5.1.5) (2026-12-29)
 
 ### Miscellaneous Chores
