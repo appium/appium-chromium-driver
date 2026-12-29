@@ -10,12 +10,9 @@ import sinon from 'sinon';
 import {resetModuleMocks} from '../helpers/module-mocks.js';
 
 // Load after the module mock is installed.
-const {locateCachedDriverExecutable, locateDriverExecutableInDir} = await import('../../../lib/msedge/deployment.js');
+const {DriverCache, locateDriverExecutableInDir} = await import('../../../lib/msedge/deployment.js');
 const {getDriverExecutableName} = await import('../../../lib/msedge/platform.js');
 const {Version} = await import('../../../lib/msedge/version.js');
-
-const compatibleWith = (browserVersion: string) => (version: InstanceType<typeof Version>) =>
-  version.isCompatibleWith(Version.from(browserVersion));
 
 describe('msedge deployment domain', () => {
   afterEach(() => {
@@ -26,18 +23,16 @@ describe('msedge deployment domain', () => {
   it('selects the newest compatible patch from a versioned cache on disk', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'msedge-cache-'));
     const name = getDriverExecutableName();
+    const cache = new DriverCache(root, name);
     try {
-      assert.equal(await locateCachedDriverExecutable(root, name, compatibleWith('147.0.3179.85')), null);
+      assert.equal(await cache.findCompatible(Version.from('147.0.3179.85')), null);
       for (const version of ['146.0.3179.100', '147.0.3180.100', '147.0.3179.9', '147.0.3179.98', 'current']) {
         const dir = path.join(root, version);
         await fs.mkdirp(dir);
         await fs.writeFile(path.join(dir, name), 'cached executable', {mode: 0o755});
       }
-      assert.equal(
-        await locateCachedDriverExecutable(root, name, compatibleWith('147.0.3179.85')),
-        path.join(root, '147.0.3179.98', name),
-      );
-      assert.equal(await locateCachedDriverExecutable(root, name, compatibleWith('148.0.3179.85')), null);
+      assert.equal(await cache.findCompatible(Version.from('147.0.3179.85')), path.join(root, '147.0.3179.98', name));
+      assert.equal(await cache.findCompatible(Version.from('148.0.3179.85')), null);
     } finally {
       await fs.rimraf(root);
     }
@@ -51,7 +46,7 @@ describe('msedge deployment domain', () => {
     sinon.stub(fs, 'glob').resolves([newest, older]);
     sinon.stub(fs, 'stat').resolves({isFile: () => true} as Awaited<ReturnType<typeof fs.stat>>);
     sinon.stub(fs, 'isExecutable').callsFake(async (file) => file === older);
-    assert.equal(await locateCachedDriverExecutable(root, name, compatibleWith('147.0.3179.85')), older);
+    assert.equal(await new DriverCache(root, name).findCompatible(Version.from('147.0.3179.85')), older);
   });
 
   it('ignores a same-named directory when locating the cached executable', async () => {
@@ -62,7 +57,7 @@ describe('msedge deployment domain', () => {
       await fs.mkdirp(path.join(root, '147.0.3179.9'));
       await fs.writeFile(path.join(root, '147.0.3179.9', name), 'cached executable', {mode: 0o755});
       assert.equal(
-        await locateCachedDriverExecutable(root, name, compatibleWith('147.0.3179.85')),
+        await new DriverCache(root, name).findCompatible(Version.from('147.0.3179.85')),
         path.join(root, '147.0.3179.9', name),
       );
     } finally {

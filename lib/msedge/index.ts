@@ -1,14 +1,10 @@
-import path from 'node:path';
-
 import type {AppiumLogger} from '@appium/types';
-import {installDriverFromCdn} from 'appium-chromedriver';
-import {fs} from 'appium/support.js';
 
 import type {BrowserInfo} from '../types.js';
 import {getDefaultMsEdgeDriverDir} from '../utils/index.js';
 import {discoverBrowserVersion, getBrowserCandidates} from './browser-candidates.js';
 import {isMsEdge} from './browser-identity.js';
-import {locateCachedDriverExecutable, locateDriverExecutableInDir} from './deployment.js';
+import {DriverCache, locateDriverExecutableInDir} from './deployment.js';
 import {resolveDriverVersionsForBrowser} from './download.js';
 import {getDriverExecutableName} from './platform.js';
 import {Version} from './version.js';
@@ -53,29 +49,27 @@ export async function determineDriverExecutable(
   }
 
   const executableName = getDriverExecutableName();
-  const executableDir = opts.executableDir || getDefaultMsEdgeDriverDir();
+  const cache = new DriverCache(opts.executableDir || getDefaultMsEdgeDriverDir(), executableName);
   const explicitExecutable = opts.executableDir
     ? await locateDriverExecutableInDir(opts.executableDir, executableName)
     : null;
   // Autodownload stores drivers in <version> folders. These must match the browser, the rest is up to the user.
-  if (explicitExecutable && !Version.tryFrom(path.relative(executableDir, path.dirname(explicitExecutable)))) {
+  if (explicitExecutable && !cache.includes(explicitExecutable)) {
     return explicitExecutable;
   }
 
   const browserVersionStr = browserVersionInfo?.info?.Browser;
   const knownBrowserVersion = browserVersionStr ? Version.tryFrom(browserVersionStr) : null;
   if (knownBrowserVersion) {
-    const cachedExecutable = await locateCachedDriverExecutable(executableDir, executableName, (version) =>
-      version.isCompatibleWith(knownBrowserVersion),
-    );
+    const cachedExecutable = await cache.findCompatible(knownBrowserVersion);
     if (cachedExecutable) {
       return cachedExecutable;
     }
   }
   if (explicitExecutable && (!knownBrowserVersion || !isAutodownloadEnabled || opts.disableBuildCheck)) {
     return (
-      (knownBrowserVersion && (await locateSameMajorDriver(executableDir, executableName, knownBrowserVersion))) ??
-      (await locateCachedDriverExecutable(executableDir, executableName, () => true)) ??
+      (knownBrowserVersion && (await cache.findSameMajor(knownBrowserVersion))) ??
+      (await cache.findNewest()) ??
       explicitExecutable
     );
   }
@@ -91,21 +85,16 @@ export async function determineDriverExecutable(
     );
   }
 
-  return await downloadDriver(executableDir, executableName, Version.from(browserVersionStr), log);
+  return await downloadDriver(cache, Version.from(browserVersionStr), log);
 }
 
 /** Download the best driver for the browser. If that fails, use an existing one of the same major version. */
-async function downloadDriver(
-  executableDir: string,
-  executableName: string,
-  browserVersion: Version,
-  log?: AppiumLogger,
-): Promise<string> {
+async function downloadDriver(cache: DriverCache, browserVersion: Version, log?: AppiumLogger): Promise<string> {
   let lastError: unknown;
   try {
     for (const driverVersion of await resolveDriverVersionsForBrowser(browserVersion)) {
       try {
-        return await installDriver(executableDir, executableName, driverVersion);
+        return await cache.install(driverVersion);
       } catch (err) {
         log?.debug(`Cannot install MSEdgeDriver ${driverVersion.toString()}: ${(err as Error).message}`);
         lastError = err;
@@ -117,32 +106,13 @@ async function downloadDriver(
 
   const message =
     `Failed to resolve MSEdgeDriver executable for Edge version '${browserVersion.toString()}' ` +
-    `in '${executableDir}': ${(lastError as Error).message}`;
-  const fallback = await locateSameMajorDriver(executableDir, executableName, browserVersion);
+    `in '${cache.dir}': ${(lastError as Error).message}`;
+  const fallback = await cache.findSameMajor(browserVersion);
   if (!fallback) {
     throw new Error(message, {cause: lastError});
   }
   log?.warn(`${message}. Using '${fallback}' instead`);
   return fallback;
-}
-
-/** Find the newest cached driver that can still work with the browser. It only refuses another major version. */
-async function locateSameMajorDriver(
-  executableDir: string,
-  executableName: string,
-  browserVersion: Version,
-): Promise<string | null> {
-  return await locateCachedDriverExecutable(executableDir, executableName, ({major}) => major === browserVersion.major);
-}
-
-/** Install the driver unless it is already there, for example because another session has just installed it. */
-async function installDriver(executableDir: string, executableName: string, driverVersion: Version): Promise<string> {
-  const version = driverVersion.toString();
-  const destination = path.join(executableDir, version, executableName);
-  if (await fs.isExecutable(destination)) {
-    return destination;
-  }
-  return await installDriverFromCdn({browser: 'edge', version, destination});
 }
 
 export {getDefaultMsEdgeDriverDir as getDefaultDriverDir, isMsEdge};
