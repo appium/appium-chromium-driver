@@ -1,3 +1,9 @@
+## [5.1.4](https://github.com/appium/appium-chromium-driver/compare/v5.1.3...v5.1.4) (2026-12-29)
+
+### Bug Fixes
+
+* clean up session when Chromedriver startup fails in createSession ([#498](https://github.com/appium/appium-chromium-driver/issues/498)) ([b890e43](https://github.com/appium/appium-chromium-driver/commit/b890e43e81d319eadaa20681a88fda0584e407bf))
+
 ## [5.1.3](https://github.com/appium/appium-chromium-driver/compare/v5.1.2...v5.1.3) (2026-12-11)
 
 ### Miscellaneous Chores
