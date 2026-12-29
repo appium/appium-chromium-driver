@@ -225,7 +225,7 @@ export class ChromiumDriver
 
   private getSessionCaps(): StringRecord {
     const opts = this.opts as StringRecord;
-    return Object.keys(opts).reduce((acc, capName) => {
+    const caps = Object.keys(opts).reduce((acc, capName) => {
       if (
         STANDARD_CAPS_LOWER.has(capName.toLowerCase()) ||
         capName.startsWith(CHROME_VENDOR_PREFIX) ||
@@ -235,6 +235,11 @@ export class ChromiumDriver
       }
       return acc;
     }, {} as StringRecord);
+    // Appium matches the platform name in any letter case. Chromedriver only knows lower case names.
+    if (typeof caps.platformName === 'string') {
+      caps.platformName = caps.platformName.toLowerCase();
+    }
+    return caps;
   }
 }
 
