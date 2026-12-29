@@ -247,7 +247,7 @@ describe('custom Edge driver directory', () => {
   });
 
   describe('if the download fails', () => {
-    const log = {warn: sinon.stub()} as unknown as AppiumLogger;
+    const log = {warn: sinon.stub(), debug: sinon.stub()} as unknown as AppiumLogger;
 
     beforeEach(() => {
       (log.warn as sinon.SinonStub).reset();
@@ -263,6 +263,19 @@ describe('custom Edge driver directory', () => {
         newest,
       );
       sinon.assert.calledOnceWithExactly(log.warn as sinon.SinonStub, sinon.match(/offline/));
+    });
+
+    it('does not use a directory in place of the driver to install', async () => {
+      const cached = await writeDriver('159.0.4393.0');
+      await fs.mkdirp(path.join(executableDir, browserVersion, name));
+      fetchStub.resolves(new Response(browserVersion));
+      installDriverFromCdnStub.rejects(new Error('is a directory'));
+      assert.equal(
+        await determineDriverExecutable({browserName: 'msedge', executableDir}, browserVersionInfo, true, log),
+        cached,
+      );
+      sinon.assert.calledOnce(installDriverFromCdnStub);
+      sinon.assert.calledOnceWithExactly(log.warn as sinon.SinonStub, sinon.match(/is a directory/));
     });
 
     it('throws if there is only a driver of another major version', async () => {

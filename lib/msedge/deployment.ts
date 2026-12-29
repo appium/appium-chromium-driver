@@ -35,7 +35,7 @@ export class DriverCache {
   async install(driverVersion: Version): Promise<string> {
     const version = driverVersion.toString();
     const destination = path.join(this.dir, version, this.executableName);
-    if (await fs.isExecutable(destination)) {
+    if (await isExecutableFile(destination)) {
       return destination;
     }
     return await installDriverFromCdn({browser: 'edge', version, destination});
@@ -48,14 +48,14 @@ export class DriverCache {
       absolute: true,
     });
     // The directory name records the downloaded version
-    const accepted = (await filterFiles(candidates))
+    const accepted = candidates
       .flatMap((executable) => {
         const version = Version.tryFrom(path.basename(path.dirname(executable)));
         return version && isAccepted(version) ? [{executable, version}] : [];
       })
       .sort((a, b) => b.version.compareTo(a.version));
     for (const {executable} of accepted) {
-      if (await fs.isExecutable(executable)) {
+      if (await isExecutableFile(executable)) {
         return executable;
       }
     }
@@ -77,13 +77,16 @@ export async function locateDriverExecutableInDir(
     cwd: executableDir,
     absolute: true,
   });
-  const files = await filterFiles(candidates);
-  const [match] = files.sort((a, b) => a.length - b.length);
+  const flags = await Promise.all(candidates.map(isFile));
+  const [match] = candidates.filter((_, i) => flags[i]).sort((a, b) => a.length - b.length);
   return match ?? null;
 }
 
-/** Drop paths that are not regular files (e.g. a directory named like the executable). */
-async function filterFiles(paths: string[]): Promise<string[]> {
-  const flags = await Promise.all(paths.map(async (p) => (await fs.stat(p).catch(() => null))?.isFile()));
-  return paths.filter((_, i) => flags[i]);
+async function isExecutableFile(filePath: string): Promise<boolean> {
+  // A directory also counts as executable if it can be searched
+  return (await isFile(filePath)) && (await fs.isExecutable(filePath));
+}
+
+async function isFile(filePath: string): Promise<boolean> {
+  return (await fs.stat(filePath).catch(() => null))?.isFile() ?? false;
 }
