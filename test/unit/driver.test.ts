@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {describe, it, afterEach} from 'node:test';
 
-import type {ChromedriverOpts} from 'appium-chromedriver';
+import {Chromedriver, type ChromedriverOpts} from 'appium-chromedriver';
 import {fs} from 'appium/support.js';
 import sinon from 'sinon';
 
@@ -76,7 +76,9 @@ describe('driver', () => {
     it('deletes the session and stops Chromedriver when startup fails', async () => {
       const driver = new ChromiumDriver();
       const deleteSession = sinon.spy(driver, 'deleteSession');
-      sinon.stub(driver, 'startChromedriverSession').rejects(new Error('chromedriver failed to start'));
+      sinon.stub(driver as any, 'getChromedriverOpts').resolves({});
+      sinon.stub(Chromedriver.prototype, 'start').rejects(new Error('chromedriver failed to start'));
+      const stop = sinon.stub(Chromedriver.prototype, 'stop').resolves();
 
       await assert.rejects(
         driver.createSession({
@@ -87,6 +89,7 @@ describe('driver', () => {
       );
 
       sinon.assert.calledOnce(deleteSession);
+      sinon.assert.calledOnce(stop);
       assert.equal(driver.sessionId, null);
     });
 
