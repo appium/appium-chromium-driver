@@ -15,8 +15,7 @@ const PORT = Number(process.env.TEST_PORT) || 4780;
 const HOST = '127.0.0.1';
 
 const APPIUM_URL = `http://${HOST}:${PORT}`;
-const TEST_PAGE_URL = 'https://www.saucedemo.com/';
-const TEST_PAGE_TITLE = 'Swag Labs';
+const STATUS_URL = `${APPIUM_URL}/status`;
 
 const DEF_CAPS: Record<string, any> = {
   platformName: PLATFORM,
@@ -97,7 +96,7 @@ describe('ChromeDriver', {timeout: 300_000}, () => {
     const ctx = setupDriver();
 
     it('should navigate to a url', async () => {
-      await ctx.driver!.navigateTo(`${APPIUM_URL}/status`);
+      await ctx.driver!.navigateTo(STATUS_URL);
     });
 
     it('should get page soruce', async () => {
@@ -123,25 +122,26 @@ describe('ChromeDriver', {timeout: 300_000}, () => {
     it('should navigate to a url', async () => {
       const d = ctx.driver!;
       const {contexts} = await d.browsingContextGetTree({});
+      const url = 'data:text/html,<title>Chromium</title>';
       await d.browsingContextNavigate({
         context: contexts[0].context,
-        url: TEST_PAGE_URL,
+        url,
         wait: 'complete',
       });
-      const url = await d.getUrl();
-      assert.ok(url.includes('saucedemo.com'));
+      assert.equal(await d.getUrl(), url);
+      assert.equal(await d.getTitle(), 'Chromium');
     });
 
     it('should execute javascript', async () => {
       const d = ctx.driver!;
       const {contexts} = await d.browsingContextGetTree({});
       const res = await d.scriptEvaluate({
-        expression: 'document.title',
+        expression: "document.createElement('div').tagName",
         target: {context: contexts[0].context},
         awaitPromise: false,
       });
       if ('result' in res && res.result && 'value' in res.result) {
-        assert.deepEqual(res.result.value, TEST_PAGE_TITLE);
+        assert.equal(res.result.value, 'DIV');
       } else {
         throw new Error('Unexpected scriptEvaluate result format');
       }
@@ -151,24 +151,25 @@ describe('ChromeDriver', {timeout: 300_000}, () => {
       const d = ctx.driver!;
       const {contexts} = await d.browsingContextGetTree({});
       const context = contexts[0].context;
-      const networkResponses: any[] = [];
-      d.on('network.responseCompleted', (response: any) => networkResponses.push(response));
+      let receivedStatus = false;
+      const onResponse = ({response}: {response: {url: string}}) => {
+        receivedStatus ||= response.url === STATUS_URL;
+      };
       await d.sessionSubscribe({
         events: ['network.responseCompleted'],
         contexts: [context],
       });
 
-      await d.navigateTo('about:blank');
-      const responsesBefore = networkResponses.length;
-
-      await d.navigateTo(TEST_PAGE_URL);
+      d.on('network.responseCompleted', onResponse);
       try {
-        await waitForCondition(() => networkResponses.length > responsesBefore, {
+        await d.navigateTo(STATUS_URL);
+        await waitForCondition(() => receivedStatus, {
           waitMs: 5000,
           intervalMs: 100,
+          error: `No network.responseCompleted event for ${STATUS_URL}`,
         });
-      } catch {
-        assert.ok(networkResponses.length > responsesBefore);
+      } finally {
+        d.off('network.responseCompleted', onResponse);
       }
     });
   });
