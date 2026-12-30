@@ -27,8 +27,8 @@ This capability must be set to `mac`, `linux` or `windows` (case-insensitive)
 | -- | -- | -- |
 | `browserName` | `string` | Not specified |
 
-Must be set to `MicrosoftEdge` (case-sensitive) if automating the Microsoft Edge browser. Can be
-left unset for other Chromium-based browsers.
+Set to `msedge` or `MicrosoftEdge` when automating Microsoft Edge. Can be left unset for other
+Chromium-based browsers.
 
 ## General
 

@@ -16,7 +16,7 @@ also possible to download the binary manually, [as described in the official doc
 In addition to the dependency on `msedgedriver`, Microsoft Edge sessions require specific
 capabilities:
 
-* The `browserName` capability must be set to `MicrosoftEdge`
+* Set the `browserName` capability to `msedge` (`MicrosoftEdge` is also recognized)
 * Edge-specific options can be provided under the `ms:edgeOptions` capability
 
 For more information on supported capabilities, see [the Capabilities reference page](../reference/capabilities.md).
@@ -28,7 +28,7 @@ The following capability set can be used to start a basic Microsoft Edge session
 ```json
 {
   "platformName": "mac",
-  "browserName": "MicrosoftEdge",
+  "browserName": "msedge",
   "appium:automationName": "Chromium"
 }
 ```
@@ -39,7 +39,7 @@ it is recommended to provide a path to the specific Microsoft Edge binary:
 ```json
 {
   "platformName": "mac",
-  "browserName": "MicrosoftEdge",
+  "browserName": "msedge",
   "appium:automationName": "Chromium",
   "ms:edgeOptions": {
     "binary": "/path/to/edge"
