@@ -1,3 +1,4 @@
+import {EventEmitter} from 'node:events';
 import {mock} from 'node:test';
 
 import * as chromedriver from 'appium-chromedriver';
@@ -10,6 +11,15 @@ import * as realTeenProcess from 'teen_process';
 export const installDriverFromCdnStub = sinon.stub();
 
 export const execStub = sinon.stub();
+export const subProcessStub = sinon.stub();
+
+export class FakeBrowserProbe extends EventEmitter {
+  readonly stdout = {destroy: sinon.spy()};
+  readonly proc = Object.assign(new EventEmitter(), {stdout: this.stdout});
+  readonly start = sinon.stub().resolves();
+  readonly stop = sinon.stub().resolves();
+  isRunning = true;
+}
 
 export function resolveEffectiveBinary(binary: string, args: string[], options: {env?: NodeJS.ProcessEnv}): string {
   if (binary === 'powershell') {
@@ -27,6 +37,17 @@ export function resetModuleMocks(): void {
   installDriverFromCdnStub.reset();
   execStub.reset();
   execStub.callsFake(realTeenProcess.exec);
+  subProcessStub.reset();
+  subProcessStub.callsFake((binary, args) => {
+    // Replay the Chrome and Edge command fixtures as short-lived Unix probes.
+    const probe = new FakeBrowserProbe();
+    probe.start.callsFake(async () => {
+      const {stdout, code} = await execStub(binary, args);
+      probe.emit('line-stdout', stdout);
+      probe.proc.emit('close', code);
+    });
+    return probe;
+  });
   supportStubs.isWindows.reset();
   supportStubs.isWindows.callsFake(real.system.isWindows);
 }
@@ -52,5 +73,5 @@ mock.module('appium/support.js', {
 });
 
 mock.module('teen_process', {
-  namedExports: {...realTeenProcess, exec: execStub},
+  namedExports: {...realTeenProcess, exec: execStub, SubProcess: subProcessStub},
 });

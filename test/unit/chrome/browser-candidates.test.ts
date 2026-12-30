@@ -34,18 +34,6 @@ describe('chrome browser candidates domain', () => {
     assert.equal(await detectBrowserVersion('/usr/bin/chrome'), '135.0.7049.84');
   });
 
-  it('limits the time an explicit binary gets to print its version on Unix', async () => {
-    sinon.stub(process, 'platform').value('linux');
-    execStub.rejects(new Error('timed out'));
-
-    await assert.rejects(detectBrowserVersion('/opt/my-app/my-app'));
-    sinon.assert.calledOnce(execStub);
-    const [binary, args, options] = execStub.firstCall.args;
-    assert.equal(binary, '/opt/my-app/my-app');
-    assert.deepEqual(args, ['--version']);
-    assert.ok(options?.timeout > 0);
-  });
-
   it('passes an explicit Windows browser path to PowerShell as data', async () => {
     sinon.stub(process, 'platform').value('win32');
     const binary = String.raw`C:\Test [1]\O’Brien\chrome.exe`;

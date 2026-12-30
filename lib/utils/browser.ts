@@ -2,10 +2,9 @@ import path from 'node:path';
 
 import {exec} from 'teen_process';
 
+import {UnixBrowserVersionProbe} from './unix-browser-version-probe.js';
+
 const WINDOWS_REGISTRY_ROOTS = ['HKCU\\Software', 'HKLM\\Software', 'HKLM\\Software\\WOW6432Node'];
-// A browser prints its version and exits at once. Other applications built on Chromium
-// may ignore `--version` and start instead, so do not wait for them forever.
-const VERSION_COMMAND_TIMEOUT_MS = 10_000;
 
 /**
  * Build Windows registry key paths in the same user-then-system order as
@@ -65,7 +64,9 @@ export function getWindowsExecutableCandidates(subdirs: string[], exe: string): 
  * @returns Browser version if detected, otherwise null.
  */
 export async function readBrowserVersion(binary: string): Promise<string | null> {
-  return process.platform === 'win32' ? await readBrowserVersionWin(binary) : await readBrowserVersionUnix(binary);
+  return process.platform === 'win32'
+    ? await readBrowserVersionWin(binary)
+    : await UnixBrowserVersionProbe.read(binary);
 }
 
 /**
@@ -92,23 +93,6 @@ async function readBrowserVersionWin(binaryPath: string): Promise<string | null>
     }
   } catch {
     // binary not found or PowerShell failed; caller will try next candidate
-  }
-  return null;
-}
-
-/**
- * On Unix, retrieve the browser version by running the binary with `--version` and parsing stdout.
- * The process is sent SIGTERM if it is still running after {@link VERSION_COMMAND_TIMEOUT_MS}.
- */
-async function readBrowserVersionUnix(binary: string): Promise<string | null> {
-  try {
-    const {stdout} = await exec(binary, ['--version'], {timeout: VERSION_COMMAND_TIMEOUT_MS});
-    const match = /(\d+\.\d+\.\d+\.\d+)/.exec(stdout);
-    if (match) {
-      return match[1];
-    }
-  } catch {
-    // binary not found or failed; caller will try next candidate
   }
   return null;
 }
