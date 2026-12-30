@@ -1,4 +1,4 @@
-import childProcess from 'node:child_process';
+import {EventEmitter} from 'node:events';
 import {mock} from 'node:test';
 
 import * as chromedriver from 'appium-chromedriver';
@@ -11,7 +11,7 @@ import * as realTeenProcess from 'teen_process';
 export const installDriverFromCdnStub = sinon.stub();
 
 export const execStub = sinon.stub();
-export const execFileStub = sinon.stub();
+export const subProcessStub = sinon.stub();
 
 export function resolveEffectiveBinary(binary: string, args: string[], options: {env?: NodeJS.ProcessEnv}): string {
   if (binary === 'powershell') {
@@ -29,11 +29,19 @@ export function resetModuleMocks(): void {
   installDriverFromCdnStub.reset();
   execStub.reset();
   execStub.callsFake(realTeenProcess.exec);
-  // Reuse the browser candidate fixtures for the callback-based Unix probe.
-  execFileStub.reset();
-  execFileStub.callsFake((binary, args, options, callback) => {
-    execStub(binary, args, options).then(({stdout}: {stdout: string}) => callback(null, stdout), callback);
-    return {killed: false};
+  // Replay the existing Chrome and Edge fixtures as short-lived Unix probes.
+  subProcessStub.reset();
+  subProcessStub.callsFake((binary, args) => {
+    const proc = new EventEmitter();
+    const probe = new EventEmitter();
+    return Object.assign(probe, {
+      proc,
+      async start() {
+        const {stdout, code} = await execStub(binary, args);
+        probe.emit('line-stdout', stdout);
+        proc.emit('close', code);
+      },
+    });
   });
   supportStubs.isWindows.reset();
   supportStubs.isWindows.callsFake(real.system.isWindows);
@@ -60,10 +68,5 @@ mock.module('appium/support.js', {
 });
 
 mock.module('teen_process', {
-  namedExports: {...realTeenProcess, exec: execStub},
-});
-
-mock.module('node:child_process', {
-  defaultExport: childProcess,
-  namedExports: {...childProcess, execFile: execFileStub},
+  namedExports: {...realTeenProcess, exec: execStub, SubProcess: subProcessStub},
 });

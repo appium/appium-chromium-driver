@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
 import path from 'node:path';
 import {describe, it, afterEach} from 'node:test';
+import {setImmediate} from 'node:timers/promises';
 
 import {fs} from 'appium/support.js';
 import sinon from 'sinon';
 
 import {
-  execFileStub,
   execStub,
   resetModuleMocks,
   resolveEffectiveBinary,
+  subProcessStub,
   supportStubs,
 } from '../helpers/module-mocks.js';
 
@@ -43,40 +45,77 @@ describe('chrome browser candidates domain', () => {
 
   function startUnixProbe() {
     sinon.stub(process, 'platform').value('linux');
-    const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
-    const probe = {kill: sinon.stub(), killed: false};
-    execFileStub.returns(probe);
+    const deadline = new AbortController();
+    const timeout = sinon.stub(AbortSignal, 'timeout').returns(deadline.signal);
+    const stop = sinon.stub();
+    const probe = Object.assign(new EventEmitter(), {
+      start: sinon.stub().resolves(),
+      proc: Object.assign(new EventEmitter(), {stdout: {destroy: sinon.spy()}}),
+      isRunning: true,
+      stop,
+    });
+    execStub.rejects(new Error('unexpected exec call'));
+    subProcessStub.returns(probe);
     const finished = sinon.spy();
     const version = readBrowserVersion('/opt/my-app/my-app');
     void version.then(finished);
-    return {clock, probe, finished, version};
+    return {deadline, timeout, probe, stop, finished, version};
   }
 
-  it('waits for a timed-out Unix probe to close and discards its output even on a clean exit', async () => {
-    const {clock, probe, finished, version} = startUnixProbe();
-    sinon.assert.calledOnceWithExactly(
-      execFileStub,
-      '/opt/my-app/my-app',
-      ['--version'],
-      sinon.match({timeout: 10_000}),
-      sinon.match.func,
-    );
-    await clock.tickAsync(10_000);
-    probe.killed = true; // execFile sent SIGTERM
-    await clock.tickAsync(1_500);
+  it('waits for the timed-out Unix probe to stop even if it printed a version', async () => {
+    const {deadline, timeout, probe, stop, finished, version} = startUnixProbe();
+    sinon.assert.calledOnceWithMatch(subProcessStub, '/opt/my-app/my-app', ['--version']);
+    sinon.assert.calledOnceWithExactly(timeout, 10_000);
+    const stopped = sinon.promise<void>();
+    stop.returns(stopped);
+    probe.emit('line-stdout', 'App 1.2.3.4');
+    deadline.abort();
+    await setImmediate();
+    sinon.assert.calledOnceWithExactly(stop, 'SIGTERM', 2_000);
     sinon.assert.notCalled(finished);
-    execFileStub.yield(null, 'App 1.2.3.4');
+    stopped.resolve(undefined);
     assert.equal(await version, null);
-    await clock.runAllAsync();
-    sinon.assert.notCalled(probe.kill);
+    sinon.assert.calledOnce(stop);
   });
 
-  it('forces a Unix probe to stop after the grace period and waits for close', async () => {
-    const {clock, probe, finished, version} = startUnixProbe();
-    await clock.tickAsync(12_000);
-    sinon.assert.calledOnceWithExactly(probe.kill, 'SIGKILL');
+  it('waits for SIGKILL if the Unix probe ignores SIGTERM', async () => {
+    const {deadline, stop, finished, version} = startUnixProbe();
+    const stopped = sinon.promise<void>();
+    stop.onFirstCall().rejects(new Error('stop timed out'));
+    stop.onSecondCall().returns(stopped);
+    deadline.abort();
+    await setImmediate();
+    assert.deepEqual(stop.args, [
+      ['SIGTERM', 2_000],
+      ['SIGKILL', 2_000],
+    ]);
     sinon.assert.notCalled(finished);
-    execFileStub.yield(new Error('killed'));
+    stopped.resolve(undefined);
+    assert.equal(await version, null);
+  });
+
+  it('closes an inherited stdout pipe without signalling an exited wrapper', async () => {
+    const {deadline, probe, stop, version} = startUnixProbe();
+    probe.isRunning = false;
+    deadline.abort();
+    assert.equal(await version, null);
+    sinon.assert.calledOnce(probe.proc.stdout.destroy);
+    sinon.assert.notCalled(stop);
+  });
+
+  it('reads the last stdout line even when a Unix probe exits before start resolves', async () => {
+    const {probe, version} = startUnixProbe();
+    const child = probe.proc;
+    probe.emit('exit', 0);
+    probe.emit('line-stdout', 'App 1.2.3.4');
+    child.emit('close', 0);
+    assert.equal(await version, '1.2.3.4');
+  });
+
+  it('ignores version output from unsuccessful Unix probes', async () => {
+    const {probe, version} = startUnixProbe();
+    probe.emit('line-stdout', 'App 1.2.3.4');
+    probe.proc.emit('close', 1);
     assert.equal(await version, null);
   });
 

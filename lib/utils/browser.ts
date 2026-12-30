@@ -1,15 +1,14 @@
-import {execFile} from 'node:child_process';
+import {once} from 'node:events';
 import path from 'node:path';
 
-import {exec} from 'teen_process';
+import {exec, SubProcess} from 'teen_process';
 
 const WINDOWS_REGISTRY_ROOTS = ['HKCU\\Software', 'HKLM\\Software', 'HKLM\\Software\\WOW6432Node'];
 // A browser prints its version and exits at once. Other applications built on Chromium
 // may ignore `--version` and start instead, so do not wait for them forever.
 const VERSION_COMMAND_TIMEOUT_MS = 10_000;
 const VERSION_EXIT_GRACE_MS = 2_000;
-// Match teen_process's buffer size for wrappers that write verbose startup logs.
-const VERSION_MAX_BUFFER_BYTES = 100 * 1024 * 1024;
+const VERSION_MAX_STDOUT_BYTES = 100 * 1024 * 1024;
 
 /**
  * Build Windows registry key paths in the same user-then-system order as
@@ -100,22 +99,58 @@ async function readBrowserVersionWin(binaryPath: string): Promise<string | null>
   return null;
 }
 
-/**
- * Wait for the Unix probe to close before starting a potentially single-instance app.
- * Unlike teen_process.exec, execFile waits for close after sending SIGTERM on timeout.
- */
+/** Read the first version on stdout, but only accept it after a successful exit. */
 async function readBrowserVersionUnix(binary: string): Promise<string | null> {
-  return await new Promise<string | null>((resolve) => {
-    const options = {timeout: VERSION_COMMAND_TIMEOUT_MS, maxBuffer: VERSION_MAX_BUFFER_BYTES};
-    const probe = execFile(binary, ['--version'], options, (err, stdout) => {
-      clearTimeout(forceStop);
-      // An app can handle SIGTERM and exit successfully. Discard its output on timeout.
-      if (err || probe.killed) {
-        resolve(null);
-        return;
-      }
-      resolve(/(\d+\.\d+\.\d+\.\d+)/.exec(stdout)?.[1] ?? null);
+  try {
+    const probe = new SubProcess(binary, ['--version'], {stdio: ['ignore', 'pipe', 'ignore']});
+    let version: string | null = null;
+    probe.on('line-stdout', (line: string) => {
+      version ??= /(?<!\d)\d+\.\d+\.\d+\.\d+/.exec(line)?.[0] ?? null;
     });
-    const forceStop = setTimeout(() => probe.kill('SIGKILL'), VERSION_COMMAND_TIMEOUT_MS + VERSION_EXIT_GRACE_MS);
-  }).catch(() => null);
+
+    return (await runVersionProbe(probe)) ? version : null;
+  } catch {
+    // binary not found or failed; caller will try next candidate
+    return null;
+  }
+}
+
+/** Wait for all stdout on success and for the app to release its lock on timeout. */
+async function runVersionProbe(probe: SubProcess): Promise<boolean> {
+  // SubProcess buffers incomplete lines. Bound stdout even if the app never writes a newline.
+  const limit = new AbortController();
+  let bytes = 0;
+  probe.on('output', (stdout: string) => {
+    bytes += Buffer.byteLength(stdout);
+    if (bytes > VERSION_MAX_STDOUT_BYTES) {
+      limit.abort();
+    }
+  });
+
+  // A fast command can exit before start(0) resolves. Subscribe to close immediately.
+  const started = probe.start(0);
+  const child = probe.proc;
+  const signal = AbortSignal.any([limit.signal, AbortSignal.timeout(VERSION_COMMAND_TIMEOUT_MS)]);
+  try {
+    const [, result] = await Promise.all([started, child && once(child, 'close', {signal})]);
+    return result?.[0] === 0;
+  } catch {
+    if (!signal.aborted) {
+      return false;
+    }
+  }
+
+  // A wrapper's descendants may still hold the pipe open after the wrapper exits.
+  child?.stdout?.destroy();
+  if (!probe.isRunning) {
+    return false;
+  }
+  try {
+    await probe.stop('SIGTERM', VERSION_EXIT_GRACE_MS);
+  } catch {
+    if (probe.isRunning) {
+      await probe.stop('SIGKILL', VERSION_EXIT_GRACE_MS);
+    }
+  }
+  return false;
 }
