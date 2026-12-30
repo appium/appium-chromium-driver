@@ -1,3 +1,9 @@
+## [5.1.9](https://github.com/appium/appium-chromium-driver/compare/v5.1.8...v5.1.9) (2026-12-30)
+
+### Bug Fixes
+
+* wait for timed-out browser version probes to exit on Unix ([#505](https://github.com/appium/appium-chromium-driver/issues/505)) ([bd2fe0c](https://github.com/appium/appium-chromium-driver/commit/bd2fe0cddf7174805074ceeb57c1ee0169859fce))
+
 ## [5.1.8](https://github.com/appium/appium-chromium-driver/compare/v5.1.7...v5.1.8) (2026-12-30)
 
 ### Bug Fixes
