@@ -102,6 +102,15 @@ describe('Unix browser version probe', () => {
     assert.equal(await version, '1.2.3.4');
   });
 
+  it('keeps the first four-part version including its patch', async () => {
+    const {probe, version} = startProbe();
+    probe.emit('line-stdout', 'Wrapper 1.2.3');
+    probe.emit('line-stdout', 'Microsoft Edge 147.0.3179.73');
+    probe.emit('line-stdout', 'Other 1.2.3.4');
+    probe.proc.emit('close', 0);
+    assert.equal(await version, '147.0.3179.73');
+  });
+
   it('ignores version output from unsuccessful probes', async () => {
     const {probe, version} = startProbe();
     probe.emit('line-stdout', 'App 1.2.3.4');

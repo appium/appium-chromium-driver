@@ -9,6 +9,8 @@ const WINDOWS_REGISTRY_ROOTS = ['HKCU\\Software', 'HKLM\\Software', 'HKLM\\Softw
 const VERSION_COMMAND_TIMEOUT_MS = 10_000;
 const VERSION_EXIT_GRACE_MS = 2_000;
 const VERSION_MAX_STDOUT_BYTES = 100 * 1024 * 1024;
+// Edge version parsing requires all four components. SemVer coercion drops the last one.
+const FOUR_PART_VERSION_PATTERN = /(?<!\d)\d+\.\d+\.\d+\.\d+/;
 
 /**
  * Build Windows registry key paths in the same user-then-system order as
@@ -108,7 +110,9 @@ async function readBrowserVersionUnix(binary: string): Promise<string | null> {
     });
     let version: string | null = null;
     probe.on('line-stdout', (line: string) => {
-      version ??= /(?<!\d)\d+\.\d+\.\d+\.\d+/.exec(line)?.[0] ?? null;
+      if (version === null) {
+        version = line.match(FOUR_PART_VERSION_PATTERN)?.[0] ?? null;
+      }
     });
 
     return (await runVersionProbe(probe)) ? version : null;
