@@ -6,12 +6,12 @@ const STORAGE_REQUEST_TIMEOUT_MS = 10_000;
 const UTF16LE_BOM = Buffer.from([0xff, 0xfe]);
 
 /**
- * Resolve the compatible MSEdgeDriver version for a given browser version
+ * Resolve the MSEdgeDriver versions to try for a given browser version
  * via the official Microsoft Edge Driver service.
  * @param browserVersion The version of the browser.
- * @returns The version of the MSEdgeDriver.
+ * @returns The versions of the MSEdgeDriver, the best match first.
  */
-export async function resolveDriverVersionForBrowser(browserVersion: Version): Promise<Version> {
+export async function resolveDriverVersionsForBrowser(browserVersion: Version): Promise<Version[]> {
   const releaseUrl = getLatestReleaseUrl(browserVersion);
   const response = await fetch(releaseUrl, {
     method: 'GET',
@@ -26,7 +26,9 @@ export async function resolveDriverVersionForBrowser(browserVersion: Version): P
 
   // The response body is expected to be a small and simple text with the version string, e.g., "147.0.3179.98".
   const text = decodeVersionResponse(Buffer.from(await response.arrayBuffer()));
-  return Version.from(text);
+  const latest = Version.from(text);
+  // The newest driver of a major version may be for another build. Most browser versions also have their own driver.
+  return latest.isCompatibleWith(browserVersion) ? [latest] : [browserVersion, latest];
 }
 
 function getLatestReleaseUrl(browserVersion: Version): string {

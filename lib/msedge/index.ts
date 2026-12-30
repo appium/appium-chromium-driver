@@ -1,33 +1,33 @@
-import path from 'node:path';
-
-import {installDriverFromCdn} from 'appium-chromedriver';
-import {fs} from 'appium/support.js';
+import type {AppiumLogger} from '@appium/types';
 
 import type {BrowserInfo} from '../types.js';
 import {getDefaultMsEdgeDriverDir} from '../utils/index.js';
 import {discoverBrowserVersion, getBrowserCandidates} from './browser-candidates.js';
 import {isMsEdge} from './browser-identity.js';
-import {locateCachedDriverExecutable, locateDriverExecutableInDir} from './deployment.js';
-import {resolveDriverVersionForBrowser} from './download.js';
-import {getDriverExecutableName} from './platform.js';
-import {Version} from './version.js';
+import {DriverResolver} from './driver-resolver.js';
 
 interface DriverResolveOpts {
   browserName?: string;
   executable?: string;
   executableDir?: string;
+  disableBuildCheck?: boolean;
 }
 
 /**
  * Determine the MSEdgeDriver executable path for the current session request.
  * It returns opts.executable if it is provided.
  * If not, it checks whether the browser is Microsoft Edge and returns undefined for non-Edge sessions.
- * For Edge sessions it selects an existing executable from opts.executableDir. Otherwise, it reuses
- * a compatible driver from the default cache before downloading when autodownload is enabled.
+ * For Edge sessions it selects an existing executable from opts.executableDir. An executable in a <version>
+ * folder there counts as a download, so one that is compatible with the browser is preferred. Others are only
+ * used if there is nothing to download: autodownload or the build check is disabled, or the browser version
+ * is unknown. The newest one of the same major version goes first, then the newest one.
+ * Otherwise, it reuses a compatible driver from the cache before downloading when autodownload is enabled.
+ * If the download fails, it falls back to a cached driver of the same major version.
  * If any step fails for a Microsoft Edge session, it throws an error.
  * @param opts The options for resolving the driver executable.
  * @param browserVersionInfo The information about the browser version.
  * @param isAutodownloadEnabled Whether autodownload is enabled (default: true).
+ * @param log The logger for warnings.
  * @returns The path to the driver executable, or undefined if it cannot be resolved.
  * @throws Error if the browser is Microsoft Edge but the executable cannot be resolved.
  */
@@ -35,6 +35,7 @@ export async function determineDriverExecutable(
   opts: DriverResolveOpts,
   browserVersionInfo?: BrowserInfo,
   isAutodownloadEnabled = true,
+  log?: AppiumLogger,
 ): Promise<string | undefined> {
   if (opts.executable) {
     return opts.executable;
@@ -44,49 +45,14 @@ export async function determineDriverExecutable(
     return undefined;
   }
 
-  const executableName = getDriverExecutableName();
-  if (opts.executableDir) {
-    const explicitExecutable = await locateDriverExecutableInDir(opts.executableDir, executableName);
-    if (explicitExecutable) {
-      return explicitExecutable;
-    }
-  }
-
-  const browserVersionStr = browserVersionInfo?.info?.Browser;
-  const browserVersion = browserVersionStr ? Version.from(browserVersionStr) : undefined;
-  const executableDir = opts.executableDir || getDefaultMsEdgeDriverDir();
-  if (!opts.executableDir && browserVersion) {
-    const cachedExecutable = await locateCachedDriverExecutable(executableDir, executableName, browserVersion);
-    if (cachedExecutable) {
-      return cachedExecutable;
-    }
-  }
-
-  if (!isAutodownloadEnabled) {
-    return undefined;
-  }
-
-  if (!browserVersion) {
-    throw new Error(
-      'Could not determine the installed Microsoft Edge version required for autodownload. ' +
-        'Provide ms:edgeOptions.binary or appium:executable.',
-    );
-  }
-
-  try {
-    const driverVersion = await resolveDriverVersionForBrowser(browserVersion);
-    const destination = path.join(executableDir, driverVersion.toString(), executableName);
-    if (await fs.isExecutable(destination)) {
-      return destination;
-    }
-    return await installDriverFromCdn({browser: 'edge', version: driverVersion.toString(), destination});
-  } catch (err) {
-    throw new Error(
-      `Failed to resolve MSEdgeDriver executable for Edge version '${browserVersion.toString()}' ` +
-        `in '${executableDir}': ${(err as Error).message}`,
-      {cause: err},
-    );
-  }
+  const resolver = new DriverResolver({
+    executableDir: opts.executableDir,
+    browserVersion: browserVersionInfo?.info?.Browser,
+    isAutodownloadEnabled,
+    isBuildCheckDisabled: Boolean(opts.disableBuildCheck),
+    log,
+  });
+  return await resolver.resolve();
 }
 
 export {getDefaultMsEdgeDriverDir as getDefaultDriverDir, isMsEdge};
