@@ -1,3 +1,4 @@
+import {execFile} from 'node:child_process';
 import path from 'node:path';
 
 import {exec} from 'teen_process';
@@ -6,6 +7,9 @@ const WINDOWS_REGISTRY_ROOTS = ['HKCU\\Software', 'HKLM\\Software', 'HKLM\\Softw
 // A browser prints its version and exits at once. Other applications built on Chromium
 // may ignore `--version` and start instead, so do not wait for them forever.
 const VERSION_COMMAND_TIMEOUT_MS = 10_000;
+const VERSION_EXIT_GRACE_MS = 2_000;
+// Match teen_process's buffer size for wrappers that write verbose startup logs.
+const VERSION_MAX_BUFFER_BYTES = 100 * 1024 * 1024;
 
 /**
  * Build Windows registry key paths in the same user-then-system order as
@@ -97,18 +101,21 @@ async function readBrowserVersionWin(binaryPath: string): Promise<string | null>
 }
 
 /**
- * On Unix, retrieve the browser version by running the binary with `--version` and parsing stdout.
- * The process is sent SIGTERM if it is still running after {@link VERSION_COMMAND_TIMEOUT_MS}.
+ * Wait for the Unix probe to close before starting a potentially single-instance app.
+ * Unlike teen_process.exec, execFile waits for close after sending SIGTERM on timeout.
  */
 async function readBrowserVersionUnix(binary: string): Promise<string | null> {
-  try {
-    const {stdout} = await exec(binary, ['--version'], {timeout: VERSION_COMMAND_TIMEOUT_MS});
-    const match = /(\d+\.\d+\.\d+\.\d+)/.exec(stdout);
-    if (match) {
-      return match[1];
-    }
-  } catch {
-    // binary not found or failed; caller will try next candidate
-  }
-  return null;
+  return await new Promise<string | null>((resolve) => {
+    const options = {timeout: VERSION_COMMAND_TIMEOUT_MS, maxBuffer: VERSION_MAX_BUFFER_BYTES};
+    const probe = execFile(binary, ['--version'], options, (err, stdout) => {
+      clearTimeout(forceStop);
+      // An app can handle SIGTERM and exit successfully. Discard its output on timeout.
+      if (err || probe.killed) {
+        resolve(null);
+        return;
+      }
+      resolve(/(\d+\.\d+\.\d+\.\d+)/.exec(stdout)?.[1] ?? null);
+    });
+    const forceStop = setTimeout(() => probe.kill('SIGKILL'), VERSION_COMMAND_TIMEOUT_MS + VERSION_EXIT_GRACE_MS);
+  }).catch(() => null);
 }

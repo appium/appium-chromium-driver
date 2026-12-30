@@ -5,11 +5,18 @@ import {describe, it, afterEach} from 'node:test';
 import {fs} from 'appium/support.js';
 import sinon from 'sinon';
 
-import {execStub, resetModuleMocks, resolveEffectiveBinary, supportStubs} from '../helpers/module-mocks.js';
+import {
+  execFileStub,
+  execStub,
+  resetModuleMocks,
+  resolveEffectiveBinary,
+  supportStubs,
+} from '../helpers/module-mocks.js';
 
 // Load after the module mock is installed.
 const {detectBrowserVersion, listBrowserBinaryCandidates} = await import('../../../lib/chrome/index.js');
-const {getWindowsExecutableCandidates, getWindowsRegistryKeys} = await import('../../../lib/utils/browser.js');
+const {getWindowsExecutableCandidates, getWindowsRegistryKeys, readBrowserVersion} =
+  await import('../../../lib/utils/browser.js');
 
 const IS_WIN = process.platform === 'win32';
 
@@ -34,16 +41,43 @@ describe('chrome browser candidates domain', () => {
     assert.equal(await detectBrowserVersion('/usr/bin/chrome'), '135.0.7049.84');
   });
 
-  it('limits the time an explicit binary gets to print its version on Unix', async () => {
+  function startUnixProbe() {
     sinon.stub(process, 'platform').value('linux');
-    execStub.rejects(new Error('timed out'));
+    const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+    const probe = {kill: sinon.stub(), killed: false};
+    execFileStub.returns(probe);
+    const finished = sinon.spy();
+    const version = readBrowserVersion('/opt/my-app/my-app');
+    void version.then(finished);
+    return {clock, probe, finished, version};
+  }
 
-    await assert.rejects(detectBrowserVersion('/opt/my-app/my-app'));
-    sinon.assert.calledOnce(execStub);
-    const [binary, args, options] = execStub.firstCall.args;
-    assert.equal(binary, '/opt/my-app/my-app');
-    assert.deepEqual(args, ['--version']);
-    assert.ok(options?.timeout > 0);
+  it('waits for a timed-out Unix probe to close and discards its output even on a clean exit', async () => {
+    const {clock, probe, finished, version} = startUnixProbe();
+    sinon.assert.calledOnceWithExactly(
+      execFileStub,
+      '/opt/my-app/my-app',
+      ['--version'],
+      sinon.match({timeout: 10_000}),
+      sinon.match.func,
+    );
+    await clock.tickAsync(10_000);
+    probe.killed = true; // execFile sent SIGTERM
+    await clock.tickAsync(1_500);
+    sinon.assert.notCalled(finished);
+    execFileStub.yield(null, 'App 1.2.3.4');
+    assert.equal(await version, null);
+    await clock.runAllAsync();
+    sinon.assert.notCalled(probe.kill);
+  });
+
+  it('forces a Unix probe to stop after the grace period and waits for close', async () => {
+    const {clock, probe, finished, version} = startUnixProbe();
+    await clock.tickAsync(12_000);
+    sinon.assert.calledOnceWithExactly(probe.kill, 'SIGKILL');
+    sinon.assert.notCalled(finished);
+    execFileStub.yield(new Error('killed'));
+    assert.equal(await version, null);
   });
 
   it('passes an explicit Windows browser path to PowerShell as data', async () => {
