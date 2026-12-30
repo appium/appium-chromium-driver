@@ -1,3 +1,9 @@
+## [5.1.7](https://github.com/appium/appium-chromium-driver/compare/v5.1.6...v5.1.7) (2026-12-30)
+
+### Bug Fixes
+
+* do not hang on session start when the browser binary ignores --version ([#504](https://github.com/appium/appium-chromium-driver/issues/504)) ([57f2592](https://github.com/appium/appium-chromium-driver/commit/57f259267a44e6223bbe78bda10989594ef3fcfe))
+
 ## [5.1.6](https://github.com/appium/appium-chromium-driver/compare/v5.1.5...v5.1.6) (2026-12-29)
 
 ### Bug Fixes
