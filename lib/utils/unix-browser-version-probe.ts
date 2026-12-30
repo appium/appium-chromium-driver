@@ -9,7 +9,7 @@ const MAX_STDOUT_BYTES = 100 * 1024 * 1024;
 const FOUR_PART_VERSION_PATTERN = /(?<!\d)\d+\.\d+\.\d+\.\d+/;
 
 /** Owns a single Unix browser --version process and its output. */
-export class BrowserVersionProbe {
+export class UnixBrowserVersionProbe {
   private readonly process: SubProcess;
   private readonly outputLimit = new AbortController();
   private stdoutBytes = 0;
@@ -30,7 +30,7 @@ export class BrowserVersionProbe {
   /** Return the first four-part version only if the command exits successfully. */
   static async read(binary: string): Promise<string | null> {
     try {
-      return await new BrowserVersionProbe(binary).run();
+      return await new UnixBrowserVersionProbe(binary).run();
     } catch {
       // Missing or failed binaries are expected during candidate discovery.
       return null;

@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import {exec} from 'teen_process';
 
-import {BrowserVersionProbe} from './browser-version-probe.js';
+import {UnixBrowserVersionProbe} from './unix-browser-version-probe.js';
 
 const WINDOWS_REGISTRY_ROOTS = ['HKCU\\Software', 'HKLM\\Software', 'HKLM\\Software\\WOW6432Node'];
 
@@ -64,7 +64,9 @@ export function getWindowsExecutableCandidates(subdirs: string[], exe: string): 
  * @returns Browser version if detected, otherwise null.
  */
 export async function readBrowserVersion(binary: string): Promise<string | null> {
-  return process.platform === 'win32' ? await readBrowserVersionWin(binary) : await BrowserVersionProbe.read(binary);
+  return process.platform === 'win32'
+    ? await readBrowserVersionWin(binary)
+    : await UnixBrowserVersionProbe.read(binary);
 }
 
 /**
