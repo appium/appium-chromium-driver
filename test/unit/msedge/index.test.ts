@@ -217,6 +217,8 @@ describe('custom Edge driver directory', () => {
       it(`installs the one of the browser version into ${customDir ? 'a custom' : 'the default'} directory`, async () => {
         const opts = {browserName: 'msedge', executableDir: customDir ? executableDir : undefined};
         sinon.stub(fs, 'glob').resolves([]);
+        // The default directory may already contain this driver
+        sinon.stub(fs, 'isExecutable').resolves(false);
         await determineDriverExecutable(opts, olderBrowserInfo);
         sinon.assert.calledOnceWithExactly(installDriverFromCdnStub, {
           browser: 'edge',
