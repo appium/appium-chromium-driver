@@ -1,16 +1,10 @@
-import {once} from 'node:events';
 import path from 'node:path';
 
-import {exec, SubProcess} from 'teen_process';
+import {exec} from 'teen_process';
+
+import {BrowserVersionProbe} from './browser-version-probe.js';
 
 const WINDOWS_REGISTRY_ROOTS = ['HKCU\\Software', 'HKLM\\Software', 'HKLM\\Software\\WOW6432Node'];
-// A browser prints its version and exits at once. Other applications built on Chromium
-// may ignore `--version` and start instead, so do not wait for them forever.
-const VERSION_COMMAND_TIMEOUT_MS = 10_000;
-const VERSION_EXIT_GRACE_MS = 2_000;
-const VERSION_MAX_STDOUT_BYTES = 100 * 1024 * 1024;
-// Edge version parsing requires all four components. SemVer coercion drops the last one.
-const FOUR_PART_VERSION_PATTERN = /(?<!\d)\d+\.\d+\.\d+\.\d+/;
 
 /**
  * Build Windows registry key paths in the same user-then-system order as
@@ -70,7 +64,7 @@ export function getWindowsExecutableCandidates(subdirs: string[], exe: string): 
  * @returns Browser version if detected, otherwise null.
  */
 export async function readBrowserVersion(binary: string): Promise<string | null> {
-  return process.platform === 'win32' ? await readBrowserVersionWin(binary) : await readBrowserVersionUnix(binary);
+  return process.platform === 'win32' ? await readBrowserVersionWin(binary) : await BrowserVersionProbe.read(binary);
 }
 
 /**
@@ -99,76 +93,4 @@ async function readBrowserVersionWin(binaryPath: string): Promise<string | null>
     // binary not found or PowerShell failed; caller will try next candidate
   }
   return null;
-}
-
-/** Read the first version on stdout, but only accept it after a successful exit. */
-async function readBrowserVersionUnix(binary: string): Promise<string | null> {
-  try {
-    const probe = new SubProcess(binary, ['--version'], {
-      stdio: ['ignore', 'pipe', 'ignore'],
-      isBuffer: true, // Count raw bytes, while line-stdout still provides text.
-    });
-    let version: string | null = null;
-    probe.on('line-stdout', (line: string) => {
-      if (version === null) {
-        version = line.match(FOUR_PART_VERSION_PATTERN)?.[0] ?? null;
-      }
-    });
-
-    return (await runVersionProbe(probe)) ? version : null;
-  } catch {
-    // binary not found or failed; caller will try next candidate
-    return null;
-  }
-}
-
-async function runVersionProbe(probe: SubProcess): Promise<boolean> {
-  // A fast command can exit before start(0) resolves. Listen for close immediately.
-  const started = probe.start(0);
-  const child = probe.proc;
-  if (!child) {
-    await started;
-    return false;
-  }
-
-  const timeout = AbortSignal.timeout(VERSION_COMMAND_TIMEOUT_MS);
-  const signal = AbortSignal.any([timeout, limitProbeOutput(probe)]);
-  const closed = once(child, 'close', {signal});
-  try {
-    const [, [exitCode]] = await Promise.all([started, closed]);
-    return exitCode === 0;
-  } catch {
-    if (signal.aborted && probe.isRunning) {
-      await stopVersionProbe(probe);
-    }
-    return false;
-  } finally {
-    // Shutdown handlers can still log. Release inherited pipes only after stopping.
-    child.stdout?.destroy();
-  }
-}
-
-/** Bound the incomplete line buffered by SubProcess, including during shutdown. */
-function limitProbeOutput(probe: SubProcess): AbortSignal {
-  const limit = new AbortController();
-  const stdout = probe.proc?.stdout;
-  let bytes = 0;
-  probe.on('output', (chunk: Buffer) => {
-    bytes += chunk.length;
-    if (bytes > VERSION_MAX_STDOUT_BYTES) {
-      stdout?.destroy();
-      limit.abort();
-    }
-  });
-  return limit.signal;
-}
-
-async function stopVersionProbe(probe: SubProcess): Promise<void> {
-  try {
-    await probe.stop('SIGTERM', VERSION_EXIT_GRACE_MS);
-  } catch {
-    if (probe.isRunning) {
-      await probe.stop('SIGKILL', VERSION_EXIT_GRACE_MS);
-    }
-  }
 }

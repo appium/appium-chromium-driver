@@ -24,6 +24,29 @@ describe('Unix browser version probe', () => {
     sinon.restore();
   });
 
+  it('isolates versions and output limits across concurrent probes', async () => {
+    sinon.stub(process, 'platform').value('linux');
+    const chrome = new FakeBrowserProbe();
+    const edge = new FakeBrowserProbe();
+    subProcessStub.onFirstCall().returns(chrome);
+    subProcessStub.onSecondCall().returns(edge);
+
+    const chromeVersion = readBrowserVersion('/opt/chrome');
+    const edgeVersion = readBrowserVersion('/opt/edge');
+    chrome.emit('line-stdout', 'Chrome 158.0.8127.107');
+    edge.emit('line-stdout', 'Microsoft Edge 147.0.3179.73');
+
+    const chunk = Buffer.alloc(1024 * 1024);
+    for (let i = 0; i < 60; i++) {
+      chrome.emit('output', chunk);
+      edge.emit('output', chunk);
+    }
+    edge.proc.emit('close', 0);
+    chrome.proc.emit('close', 0);
+    assert.equal(await edgeVersion, '147.0.3179.73');
+    assert.equal(await chromeVersion, '158.0.8127.107');
+  });
+
   it('keeps stdout open for shutdown logs until SIGTERM cleanup completes', async () => {
     const {probe, deadline, timeout, version} = startProbe();
     sinon.assert.calledOnceWithMatch(subProcessStub, '/opt/my-app/my-app', ['--version']);
