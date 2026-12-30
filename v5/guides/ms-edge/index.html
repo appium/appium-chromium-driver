@@ -1646,7 +1646,7 @@ also possible to download the binary manually, <a href="https://learn.microsoft.
 <p>In addition to the dependency on <code>msedgedriver</code>, Microsoft Edge sessions require specific
 capabilities:</p>
 <ul>
-<li>The <code>browserName</code> capability must be set to <code>MicrosoftEdge</code></li>
+<li>Set the <code>browserName</code> capability to <code>msedge</code> (<code>MicrosoftEdge</code> is also recognized)</li>
 <li>Edge-specific options can be provided under the <code>ms:edgeOptions</code> capability</li>
 </ul>
 <p>For more information on supported capabilities, see <a href="../../reference/capabilities/">the Capabilities reference page</a>.</p>
@@ -1654,7 +1654,7 @@ capabilities:</p>
 <p>The following capability set can be used to start a basic Microsoft Edge session on macOS:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">{</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="nt">"platformName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mac"</span><span class="p">,</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span><span class="nt">"browserName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"MicrosoftEdge"</span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span><span class="nt">"browserName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"msedge"</span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span><span class="nt">"appium:automationName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Chromium"</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="p">}</span>
 </span></code></pre></div>
@@ -1662,7 +1662,7 @@ capabilities:</p>
 it is recommended to provide a path to the specific Microsoft Edge binary:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">{</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">"platformName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mac"</span><span class="p">,</span>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">"browserName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"MicrosoftEdge"</span><span class="p">,</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">"browserName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"msedge"</span><span class="p">,</span>
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span><span class="nt">"appium:automationName"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Chromium"</span><span class="p">,</span>
 </span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span><span class="nt">"ms:edgeOptions"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 </span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">    </span><span class="nt">"binary"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/path/to/edge"</span>
@@ -1689,7 +1689,7 @@ it is recommended to provide a path to the specific Microsoft Edge binary:</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 25, 2026 18:05:19 UTC"><span class="timeago" datetime="2026-11-25T18:05:19+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 25, 2026 18:05:19 UTC">2026-11-25</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 30, 2026 08:52:57 UTC"><span class="timeago" datetime="2026-12-30T08:52:57+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 30, 2026 08:52:57 UTC">2026-12-30</span>
   </span>
 
     
