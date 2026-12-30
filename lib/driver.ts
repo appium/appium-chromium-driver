@@ -136,7 +136,8 @@ export class ChromiumDriver
 
   private async getChromedriverOpts(): Promise<ChromedriverOpts> {
     const isAutodownloadEnabled = this.opts.autodownloadEnabled ?? true;
-    const browserVersionInfo = await this.getBrowserInfo();
+    // The browser version only serves to choose a driver executable.
+    const browserVersionInfo = this.opts.executable ? undefined : await this.getBrowserInfo();
     return {
       port: this.opts.chromedriverPort?.toString(),
       useSystemExecutable: this.opts.useSystemExecutable,
