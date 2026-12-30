@@ -1,3 +1,9 @@
+## [5.1.10](https://github.com/appium/appium-chromium-driver/compare/v5.1.9...v5.1.10) (2026-12-30)
+
+### Bug Fixes
+
+* use an Edge driver that matches the browser version ([#500](https://github.com/appium/appium-chromium-driver/issues/500)) ([21f0f25](https://github.com/appium/appium-chromium-driver/commit/21f0f25df359ff583d69b530f50d2e3290d9d045))
+
 ## [5.1.9](https://github.com/appium/appium-chromium-driver/compare/v5.1.8...v5.1.9) (2026-12-30)
 
 ### Bug Fixes
