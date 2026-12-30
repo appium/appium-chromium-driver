@@ -44,10 +44,12 @@ const isMsEdge = Boolean(process.env.IS_MSEDGE);
 const msEdgeBin = process.env.MSEDGE_BIN;
 const chromeBin = process.env.CHROME_BIN;
 
-if (isMsEdge && msEdgeBin) {
+if (isMsEdge) {
   DEF_CAPS.browserName = 'msedge';
-  setBrowserOptions('ms:edgeOptions', msEdgeBin);
-} else if (!isMsEdge && chromeBin) {
+  if (msEdgeBin) {
+    setBrowserOptions('ms:edgeOptions', msEdgeBin);
+  }
+} else if (chromeBin) {
   setBrowserOptions('goog:chromeOptions', chromeBin);
 }
 
