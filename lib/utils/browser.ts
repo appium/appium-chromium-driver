@@ -102,7 +102,10 @@ async function readBrowserVersionWin(binaryPath: string): Promise<string | null>
 /** Read the first version on stdout, but only accept it after a successful exit. */
 async function readBrowserVersionUnix(binary: string): Promise<string | null> {
   try {
-    const probe = new SubProcess(binary, ['--version'], {stdio: ['ignore', 'pipe', 'ignore']});
+    const probe = new SubProcess(binary, ['--version'], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      isBuffer: true, // Count raw bytes, while line-stdout still provides text.
+    });
     let version: string | null = null;
     probe.on('line-stdout', (line: string) => {
       version ??= /(?<!\d)\d+\.\d+\.\d+\.\d+/.exec(line)?.[0] ?? null;
@@ -115,36 +118,48 @@ async function readBrowserVersionUnix(binary: string): Promise<string | null> {
   }
 }
 
-/** Wait for all stdout on success and for the app to release its lock on timeout. */
 async function runVersionProbe(probe: SubProcess): Promise<boolean> {
-  // SubProcess buffers incomplete lines. Bound stdout even if the app never writes a newline.
+  // A fast command can exit before start(0) resolves. Listen for close immediately.
+  const started = probe.start(0);
+  const child = probe.proc;
+  if (!child) {
+    await started;
+    return false;
+  }
+
+  const timeout = AbortSignal.timeout(VERSION_COMMAND_TIMEOUT_MS);
+  const signal = AbortSignal.any([timeout, limitProbeOutput(probe)]);
+  const closed = once(child, 'close', {signal});
+  try {
+    const [, [exitCode]] = await Promise.all([started, closed]);
+    return exitCode === 0;
+  } catch {
+    if (signal.aborted && probe.isRunning) {
+      await stopVersionProbe(probe);
+    }
+    return false;
+  } finally {
+    // Shutdown handlers can still log. Release inherited pipes only after stopping.
+    child.stdout?.destroy();
+  }
+}
+
+/** Bound the incomplete line buffered by SubProcess, including during shutdown. */
+function limitProbeOutput(probe: SubProcess): AbortSignal {
   const limit = new AbortController();
+  const stdout = probe.proc?.stdout;
   let bytes = 0;
-  probe.on('output', (stdout: string) => {
-    bytes += Buffer.byteLength(stdout);
+  probe.on('output', (chunk: Buffer) => {
+    bytes += chunk.length;
     if (bytes > VERSION_MAX_STDOUT_BYTES) {
+      stdout?.destroy();
       limit.abort();
     }
   });
+  return limit.signal;
+}
 
-  // A fast command can exit before start(0) resolves. Subscribe to close immediately.
-  const started = probe.start(0);
-  const child = probe.proc;
-  const signal = AbortSignal.any([limit.signal, AbortSignal.timeout(VERSION_COMMAND_TIMEOUT_MS)]);
-  try {
-    const [, result] = await Promise.all([started, child && once(child, 'close', {signal})]);
-    return result?.[0] === 0;
-  } catch {
-    if (!signal.aborted) {
-      return false;
-    }
-  }
-
-  // A wrapper's descendants may still hold the pipe open after the wrapper exits.
-  child?.stdout?.destroy();
-  if (!probe.isRunning) {
-    return false;
-  }
+async function stopVersionProbe(probe: SubProcess): Promise<void> {
   try {
     await probe.stop('SIGTERM', VERSION_EXIT_GRACE_MS);
   } catch {
@@ -152,5 +167,4 @@ async function runVersionProbe(probe: SubProcess): Promise<boolean> {
       await probe.stop('SIGKILL', VERSION_EXIT_GRACE_MS);
     }
   }
-  return false;
 }
