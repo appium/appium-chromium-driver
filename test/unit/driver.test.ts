@@ -56,6 +56,29 @@ describe('driver', () => {
     assert.equal(await driver.getExecutableExposed(), undefined);
   });
 
+  describe('browser version discovery', () => {
+    it('is skipped if the driver executable is provided', async () => {
+      const driver = new TestDriver();
+      const getBrowserInfo = sinon.stub(driver as any, 'getBrowserInfo').resolves({info: {Browser: '135.0.7049.84'}});
+      driver.setOpts({browserName: 'chrome', executable: '/path/to/chromedriver'});
+
+      const cdOpts = await driver.getChromedriverOptsExposed();
+
+      sinon.assert.notCalled(getBrowserInfo);
+      assert.equal(cdOpts.executable, '/path/to/chromedriver');
+      assert.equal(cdOpts.details, undefined);
+    });
+
+    it('is passed to Chromedriver if the driver executable is not provided', async () => {
+      const driver = new TestDriver();
+      const browserInfo = {info: {Browser: '135.0.7049.84'}};
+      sinon.stub(driver as any, 'getBrowserInfo').resolves(browserInfo);
+      driver.setOpts({browserName: 'chrome'});
+
+      assert.deepEqual((await driver.getChromedriverOptsExposed()).details, browserInfo);
+    });
+  });
+
   describe('executable verification', () => {
     it('does not allow unverified executables by default', async () => {
       const driver = new TestDriver();

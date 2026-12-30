@@ -36,6 +36,7 @@ binary with the `--version` flag (on Windows this approach is slightly more comp
 version in this returned value is different from the internal Chromium version, then the Chromium
 driver will simply download an incompatible `chromedriver` version, and session creation will fail.
 The way to solve this problem is to explicitly provide a path to a compatible `chromedriver` binary.
+The Chromium driver then skips the version detection and does not execute the browser binary for it.
 
 ## Examples
 
