@@ -1,3 +1,9 @@
+## [5.1.8](https://github.com/appium/appium-chromium-driver/compare/v5.1.7...v5.1.8) (2026-12-30)
+
+### Bug Fixes
+
+* select Edge in E2E tests without a custom binary ([#506](https://github.com/appium/appium-chromium-driver/issues/506)) ([b3df2c6](https://github.com/appium/appium-chromium-driver/commit/b3df2c64d6febe59c3892a2f034c83e0ddfbbcd5))
+
 ## [5.1.7](https://github.com/appium/appium-chromium-driver/compare/v5.1.6...v5.1.7) (2026-12-30)
 
 ### Bug Fixes
