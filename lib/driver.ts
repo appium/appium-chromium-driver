@@ -49,6 +49,7 @@ export class ChromiumDriver
   private _proxyActive = false;
   private _cd: Chromedriver | null = null;
   private _bidiProxyUrl: string | null = null;
+  private _onChromedriverStateChange: ((msg: {state: string}) => void) | null = null;
 
   constructor(opts: InitialOpts = {} as InitialOpts) {
     super(opts);
@@ -107,12 +108,32 @@ export class ChromiumDriver
     if (this.basePath) {
       cdOpts.reqBasePath = this.basePath;
     }
-    this._cd = new Chromedriver(cdOpts);
-    const cdStartRes = (await this._cd.start(this.getSessionCaps())) as ChromiumDriverCaps;
+    const cd = new Chromedriver(cdOpts);
+    this._cd = cd;
+    const cdStartRes = (await cd.start(this.getSessionCaps())) as ChromiumDriverCaps;
     this._proxyActive = true;
-    this.proxyReqRes = this._cd.proxyReq.bind(this._cd);
-    this.proxyCommand = this._cd.sendCommand.bind(this._cd);
+    this.proxyReqRes = cd.proxyReq.bind(cd);
+    this.proxyCommand = cd.sendCommand.bind(cd);
+    this._onChromedriverStateChange = (msg: {state: string}) => {
+      if (msg.state === Chromedriver.STATE_STOPPED) {
+        if (this._onChromedriverStateChange) {
+          cd.off(Chromedriver.EVENT_CHANGED, this._onChromedriverStateChange);
+          this._onChromedriverStateChange = null;
+        }
+        this.log.error('Chromedriver exited unexpectedly');
+        void this.handleUnexpectedChromedriverExit();
+      }
+    };
+    cd.on(Chromedriver.EVENT_CHANGED, this._onChromedriverStateChange);
     return cdStartRes;
+  }
+
+  private async handleUnexpectedChromedriverExit(): Promise<void> {
+    try {
+      await this.startUnexpectedShutdown(new Error('Chromedriver exited unexpectedly'));
+    } catch (err) {
+      this.log.warn(`Failed to shut down session after unexpected Chromedriver exit: ${(err as Error).message}`);
+    }
   }
 
   override async deleteSession(sessionId?: string): Promise<void> {
@@ -123,13 +144,18 @@ export class ChromiumDriver
       this._bidiProxyUrl = null;
       this.proxyReqRes = null;
       this.proxyCommand = undefined;
-      if (this._cd) {
+      const cd = this._cd;
+      this._cd = null;
+      if (cd) {
+        if (this._onChromedriverStateChange) {
+          cd.off(Chromedriver.EVENT_CHANGED, this._onChromedriverStateChange);
+          this._onChromedriverStateChange = null;
+        }
         try {
-          await this._cd.stop();
+          await cd.stop();
         } catch (err) {
           this.log.warn(`Failed to stop Chromedriver: ${(err as Error).message}`);
         }
-        this._cd = null;
       }
     }
   }

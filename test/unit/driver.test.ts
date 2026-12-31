@@ -168,4 +168,61 @@ describe('driver', () => {
       );
     });
   });
+
+  describe('unexpected Chromedriver exit', () => {
+    it('triggers startUnexpectedShutdown and cleans up session state when Chromedriver stops unexpectedly', async () => {
+      const driver = new ChromiumDriver();
+      sinon.stub(driver as any, 'getChromedriverOpts').resolves({});
+      sinon.stub(Chromedriver.prototype, 'start').resolves({webSocketUrl: 'ws://127.0.0.1:9515/session/abc'});
+      sinon.stub(Chromedriver.prototype, 'stop').resolves();
+      const startUnexpectedShutdown = sinon.spy(driver, 'startUnexpectedShutdown');
+      const deleteSession = sinon.spy(driver, 'deleteSession');
+
+      await driver.createSession({
+        alwaysMatch: {platformName: 'windows', browserName: 'chrome'},
+        firstMatch: [{}],
+      } as any);
+
+      assert.equal(driver.proxyActive(), true);
+      assert.notEqual(driver.sessionId, null);
+      assert.equal(driver.bidiProxyUrl, 'ws://127.0.0.1:9515/session/abc');
+
+      const cd = driver.cd;
+      cd.emit(Chromedriver.EVENT_CHANGED, {state: Chromedriver.STATE_STOPPED});
+      assert.equal(startUnexpectedShutdown.callCount, 1);
+      await startUnexpectedShutdown.firstCall.returnValue;
+
+      sinon.assert.calledOnce(startUnexpectedShutdown);
+      const shutdownErr = startUnexpectedShutdown.firstCall.args[0];
+      assert.ok(shutdownErr instanceof Error);
+      assert.match(shutdownErr.message, /Chromedriver exited unexpectedly/);
+      sinon.assert.calledOnce(deleteSession);
+      assert.equal(driver.sessionId, null);
+      assert.equal(driver.proxyActive(), false);
+      assert.equal(driver.bidiProxyUrl, null);
+      assert.equal(driver.proxyReqRes, null);
+      assert.equal(driver.proxyCommand, undefined);
+    });
+
+    it('does not trigger startUnexpectedShutdown during normal deleteSession', async () => {
+      const driver = new ChromiumDriver();
+      sinon.stub(driver as any, 'getChromedriverOpts').resolves({});
+      sinon.stub(Chromedriver.prototype, 'start').resolves({});
+      sinon.stub(Chromedriver.prototype, 'stop').callsFake(async function (this: Chromedriver) {
+        this.emit(Chromedriver.EVENT_CHANGED, {state: Chromedriver.STATE_STOPPING});
+        this.emit(Chromedriver.EVENT_CHANGED, {state: Chromedriver.STATE_STOPPED});
+      });
+      const startUnexpectedShutdown = sinon.spy(driver, 'startUnexpectedShutdown');
+
+      await driver.createSession({
+        alwaysMatch: {platformName: 'windows', browserName: 'chrome'},
+        firstMatch: [{}],
+      } as any);
+      await driver.deleteSession();
+
+      sinon.assert.notCalled(startUnexpectedShutdown);
+      assert.equal(driver.sessionId, null);
+      assert.equal(driver.proxyActive(), false);
+    });
+  });
 });
