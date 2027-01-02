@@ -7,7 +7,7 @@ import type {
   StringRecord,
 } from '@appium/types';
 import {Chromedriver, type ChromedriverOpts} from 'appium-chromedriver';
-import {BaseDriver, STANDARD_CAPS} from 'appium/driver.js';
+import {BaseDriver, errors, STANDARD_CAPS} from 'appium/driver.js';
 
 import * as chrome from './chrome/index.js';
 import {findElOrEls} from './commands/find.js';
@@ -48,7 +48,13 @@ export class ChromiumDriver
 
   private _proxyActive = false;
   private _cd: Chromedriver | null = null;
+  private _startingCd: Chromedriver | null = null;
   private _bidiProxyUrl: string | null = null;
+  private _onChromedriverStateChange: ((msg: {state: string}) => void) | null = null;
+  private _isDeletingSession = false;
+  private _restartPromise: Promise<Chromedriver> | null = null;
+  private _activeCommands = 0;
+  private _browserRestartedErrorPending = false;
 
   constructor(opts: InitialOpts = {} as InitialOpts) {
     super(opts);
@@ -85,6 +91,8 @@ export class ChromiumDriver
   override async createSession(
     w3cCapabilities: W3CChromiumDriverCaps,
   ): Promise<DefaultCreateSessionResult<CDConstraints>> {
+    this._isDeletingSession = false;
+    this._browserRestartedErrorPending = false;
     const [sessionId] = await super.createSession(w3cCapabilities);
     try {
       const returnedCaps = await this.startChromedriverSession();
@@ -102,20 +110,85 @@ export class ChromiumDriver
     }
   }
 
+  /**
+   * Starts a Chromedriver session and activates proxying for this driver instance.
+   * Also attaches an unexpected-exit listener so that if Chromedriver crashes,
+   * crash details are debug-logged and Chromedriver is reactively restarted on the
+   * next HTTP command instead of terminating the Appium session.
+   *
+   * Note: BiDi WebSocket traffic bypasses HTTP proxying and will not trigger a reactive
+   * restart until an HTTP WebDriver command is sent; concurrent sessions must also configure
+   * distinct `chromedriverPort` values so a restart does not terminate another session's
+   * Chromedriver listening on the default port.
+   *
+   * @returns Capabilities returned by the started Chromedriver session.
+   */
   async startChromedriverSession(): Promise<ChromiumDriverCaps> {
     const cdOpts = await this.getChromedriverOpts();
+    if (this._isDeletingSession) {
+      throw new errors.NoSuchDriverError('Session is being deleted');
+    }
     if (this.basePath) {
       cdOpts.reqBasePath = this.basePath;
     }
-    this._cd = new Chromedriver(cdOpts);
-    const cdStartRes = (await this._cd.start(this.getSessionCaps())) as ChromiumDriverCaps;
+    const cd = new Chromedriver(cdOpts);
+    this._startingCd = cd;
+    let cdStartRes: ChromiumDriverCaps;
+    try {
+      cdStartRes = (await cd.start(this.getSessionCaps())) as ChromiumDriverCaps;
+    } catch (err) {
+      if (this._startingCd === cd) {
+        this._startingCd = null;
+      }
+      try {
+        await cd.stop();
+      } catch (stopErr) {
+        this.log.debug(`Failed to stop Chromedriver after startup error: ${(stopErr as Error).message}`);
+      }
+      throw err;
+    }
+    if (this._startingCd === cd) {
+      this._startingCd = null;
+    }
+    if (this._isDeletingSession) {
+      try {
+        await cd.stop();
+      } catch (stopErr) {
+        this.log.debug(`Failed to stop Chromedriver started during teardown: ${(stopErr as Error).message}`);
+      }
+      throw new errors.NoSuchDriverError('Session was deleted while starting Chromedriver');
+    }
+    this._cd = cd;
     this._proxyActive = true;
-    this.proxyReqRes = this._cd.proxyReq.bind(this._cd);
-    this.proxyCommand = this._cd.sendCommand.bind(this._cd);
+    this.proxyReqRes = async (req: any, res: any) => {
+      const activeCd = await this.ensureChromedriver();
+      this._activeCommands++;
+      try {
+        return await activeCd.proxyReq(req, res);
+      } finally {
+        this._activeCommands--;
+      }
+    };
+    this.proxyCommand = async <TReq = any, TRes = unknown>(url: string, method: HTTPMethod, body?: TReq) => {
+      const activeCd = await this.ensureChromedriver();
+      this._activeCommands++;
+      try {
+        return (await activeCd.sendCommand(url, method, body)) as TRes;
+      } finally {
+        this._activeCommands--;
+      }
+    };
+    this._onChromedriverStateChange = (msg: {state: string}) => {
+      if (msg.state === Chromedriver.STATE_STOPPED) {
+        this.handleUnexpectedChromedriverExit(cd, msg);
+      }
+    };
+    cd.on(Chromedriver.EVENT_CHANGED, this._onChromedriverStateChange);
     return cdStartRes;
   }
 
   override async deleteSession(sessionId?: string): Promise<void> {
+    this._isDeletingSession = true;
     try {
       await super.deleteSession(sessionId);
     } finally {
@@ -123,15 +196,88 @@ export class ChromiumDriver
       this._bidiProxyUrl = null;
       this.proxyReqRes = null;
       this.proxyCommand = undefined;
-      if (this._cd) {
+      this._browserRestartedErrorPending = false;
+      const pendingRestart = this._restartPromise;
+      if (pendingRestart) {
         try {
-          await this._cd.stop();
+          await pendingRestart;
+        } catch {}
+      }
+      const driversToStop = new Set<Chromedriver>();
+      if (this._cd) {
+        driversToStop.add(this._cd);
+        this._cd = null;
+      }
+      if (this._startingCd) {
+        driversToStop.add(this._startingCd);
+        this._startingCd = null;
+      }
+      for (const cd of driversToStop) {
+        if (this._onChromedriverStateChange) {
+          cd.off(Chromedriver.EVENT_CHANGED, this._onChromedriverStateChange);
+          this._onChromedriverStateChange = null;
+        }
+        try {
+          await cd.stop();
         } catch (err) {
           this.log.warn(`Failed to stop Chromedriver: ${(err as Error).message}`);
         }
-        this._cd = null;
       }
     }
+  }
+
+  private handleUnexpectedChromedriverExit(cd: Chromedriver, msg: {state: string}): void {
+    if (this._onChromedriverStateChange) {
+      cd.off(Chromedriver.EVENT_CHANGED, this._onChromedriverStateChange);
+      this._onChromedriverStateChange = null;
+    }
+    const crashReport = {
+      state: msg.state,
+      executable: cd.chromedriver ?? null,
+      driverVersion: cd.driverVersion ?? null,
+      port: cd.proxyPort,
+      logPath: cd.logPath ?? null,
+    };
+    this.log.warn('Chromedriver exited unexpectedly; it will be restarted on the next command');
+    this.log.debug(`Chromedriver crash report: ${JSON.stringify(crashReport)}`);
+    if (this._cd === cd) {
+      this._cd = null;
+      this._bidiProxyUrl = null;
+      if (this._activeCommands === 0) {
+        // No in-flight command failed for this crash, so surface an explicit error on the
+        // next command after restarting rather than silently running against fresh browser state.
+        this._browserRestartedErrorPending = true;
+      }
+    }
+  }
+
+  private async ensureChromedriver(): Promise<Chromedriver> {
+    if (this._cd) {
+      return this._cd;
+    }
+    if (this._isDeletingSession || !this.sessionId) {
+      throw new errors.NoSuchDriverError('Chromedriver not started');
+    }
+    if (!this._restartPromise) {
+      this._restartPromise = (async () => {
+        try {
+          this.log.info('Chromedriver is not running; restarting Chromedriver session');
+          const returnedCaps = await this.startChromedriverSession();
+          this._bidiProxyUrl = returnedCaps.webSocketUrl ? String(returnedCaps.webSocketUrl) : null;
+          return this.cd;
+        } finally {
+          this._restartPromise = null;
+        }
+      })();
+    }
+    const cd = await this._restartPromise;
+    if (this._browserRestartedErrorPending) {
+      this._browserRestartedErrorPending = false;
+      throw new errors.UnknownError(
+        'Chromedriver exited unexpectedly and the browser was restarted; previous browser state was lost',
+      );
+    }
+    return cd;
   }
 
   private async getChromedriverOpts(): Promise<ChromedriverOpts> {

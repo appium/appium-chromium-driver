@@ -26,8 +26,11 @@ export async function findElOrEls(
   context?: string,
 ): Promise<any> {
   const endpoint = `/element${context ? `/${util.unwrapElement(context)}/element` : ''}${mult ? 's' : ''}`;
-  return await this.cd.jwproxy.command(endpoint, 'POST', {
+  const body = {
     using: strategy,
     value: selector,
-  });
+  };
+  return this.proxyCommand
+    ? await this.proxyCommand(endpoint, 'POST', body)
+    : await this.cd.jwproxy.command(endpoint, 'POST', body);
 }
