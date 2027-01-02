@@ -170,7 +170,7 @@ describe('driver', () => {
   });
 
   describe('unexpected Chromedriver exit', () => {
-    it('debug-logs crash details, preserves the session, and reactively restarts Chromedriver on the next command', async () => {
+    it('debug-logs crash details, restarts Chromedriver, signals state loss for an idle crash, and serves subsequent commands', async () => {
       const driver = new ChromiumDriver();
       sinon.stub(driver as any, 'getChromedriverOpts').resolves({
         executable: '/path/to/chromedriver',
@@ -190,8 +190,6 @@ describe('driver', () => {
       } as any);
       try {
         const firstCd = driver.cd;
-        (firstCd as any).proc = {proc: {exitCode: 139, signalCode: 'SIGSEGV'}};
-
         firstCd.emit(Chromedriver.EVENT_CHANGED, {state: Chromedriver.STATE_STOPPED});
 
         // Session stays alive; crash report is debug-logged; Chromedriver is cleared until next command
@@ -200,19 +198,131 @@ describe('driver', () => {
         assert.equal(driver.proxyActive(), true);
         assert.equal(driver.bidiProxyUrl, null);
         assert.throws(() => driver.cd, /Chromedriver not started/);
-        sinon.assert.calledWithMatch(debugLog, /Chromedriver crash report:.*"exitCode":139.*"signal":"SIGSEGV"/);
+        sinon.assert.calledWithMatch(
+          debugLog,
+          /Chromedriver crash report:.*"executable":"\/path\/to\/chromedriver".*"logPath":"\/tmp\/chromedriver\.log"/,
+        );
 
-        // Next proxied command reactively restarts Chromedriver
+        // First command after an idle crash restarts Chromedriver and reports that browser state was lost
         assert.ok(driver.proxyCommand);
-        const url = await driver.proxyCommand('/url', 'GET');
-        assert.equal(url, 'https://example.com');
+        await assert.rejects(driver.proxyCommand('/url', 'GET'), /browser was restarted/);
         sinon.assert.calledTwice(start);
-        sinon.assert.calledOnceWithExactly(sendCommand, '/url', 'GET', undefined);
+        sinon.assert.notCalled(sendCommand);
         assert.notEqual(driver.cd, firstCd);
         assert.equal(driver.bidiProxyUrl, 'ws://127.0.0.1:9515/session/def');
+
+        // Next command runs normally against the restarted Chromedriver
+        const url = await driver.proxyCommand('/url', 'GET');
+        assert.equal(url, 'https://example.com');
+        sinon.assert.calledOnceWithExactly(sendCommand, '/url', 'GET', undefined);
       } finally {
         await driver.deleteSession();
       }
+    });
+
+    it('restarts transparently on the next command when an in-flight command already failed for the crash', async () => {
+      const driver = new ChromiumDriver();
+      sinon.stub(driver as any, 'getChromedriverOpts').resolves({});
+      const start = sinon.stub(Chromedriver.prototype, 'start');
+      start.onFirstCall().resolves({});
+      start.onSecondCall().resolves({});
+      const sendCommand = sinon.stub(Chromedriver.prototype, 'sendCommand');
+      sendCommand.onFirstCall().callsFake(async function (this: Chromedriver) {
+        this.emit(Chromedriver.EVENT_CHANGED, {state: Chromedriver.STATE_STOPPED});
+        throw new Error('socket hang up');
+      });
+      sendCommand.onSecondCall().resolves('https://recovered.example');
+      sinon.stub(Chromedriver.prototype, 'stop').resolves();
+
+      await driver.createSession({
+        alwaysMatch: {platformName: 'windows', browserName: 'chrome'},
+        firstMatch: [{}],
+      } as any);
+      try {
+        assert.ok(driver.proxyCommand);
+        await assert.rejects(driver.proxyCommand('/url', 'GET'), /socket hang up/);
+
+        // The next command restarts Chromedriver and succeeds directly
+        const url = await driver.proxyCommand('/url', 'GET');
+        assert.equal(url, 'https://recovered.example');
+        sinon.assert.calledTwice(start);
+      } finally {
+        await driver.deleteSession();
+      }
+    });
+
+    it('retries restart on a subsequent command if the first restart attempt fails', async () => {
+      const driver = new ChromiumDriver();
+      sinon.stub(driver as any, 'getChromedriverOpts').resolves({});
+      const start = sinon.stub(Chromedriver.prototype, 'start');
+      start.onFirstCall().resolves({});
+      start.onSecondCall().rejects(new Error('port 9515 still busy'));
+      start.onThirdCall().resolves({});
+      const sendCommand = sinon.stub(Chromedriver.prototype, 'sendCommand');
+      sendCommand.onFirstCall().callsFake(async function (this: Chromedriver) {
+        this.emit(Chromedriver.EVENT_CHANGED, {state: Chromedriver.STATE_STOPPED});
+        throw new Error('socket hang up');
+      });
+      sendCommand.onSecondCall().resolves('ok');
+      const stop = sinon.stub(Chromedriver.prototype, 'stop').resolves();
+
+      await driver.createSession({
+        alwaysMatch: {platformName: 'windows', browserName: 'chrome'},
+        firstMatch: [{}],
+      } as any);
+      try {
+        assert.ok(driver.proxyCommand);
+        await assert.rejects(driver.proxyCommand('/url', 'GET'), /socket hang up/);
+
+        // First restart fails; _cd must remain null so the next command retries
+        await assert.rejects(driver.proxyCommand('/url', 'GET'), /port 9515 still busy/);
+        assert.throws(() => driver.cd, /Chromedriver not started/);
+        assert.equal(stop.callCount, 1);
+
+        // Next command retries restart and succeeds
+        assert.equal(await driver.proxyCommand('/url', 'GET'), 'ok');
+        sinon.assert.calledThrice(start);
+      } finally {
+        await driver.deleteSession();
+      }
+    });
+
+    it('awaits and aborts an in-flight restart cleanly when deleteSession is called', async () => {
+      const driver = new ChromiumDriver();
+      let resolveOpts!: (opts: ChromedriverOpts) => void;
+      const getOpts = sinon.stub(driver as any, 'getChromedriverOpts');
+      getOpts.onFirstCall().resolves({});
+      getOpts.onSecondCall().callsFake(
+        () =>
+          new Promise<ChromedriverOpts>((resolve) => {
+            resolveOpts = resolve;
+          }),
+      );
+      const start = sinon.stub(Chromedriver.prototype, 'start').resolves({});
+      sinon.stub(Chromedriver.prototype, 'stop').resolves();
+
+      await driver.createSession({
+        alwaysMatch: {platformName: 'windows', browserName: 'chrome'},
+        firstMatch: [{}],
+      } as any);
+
+      driver.cd.emit(Chromedriver.EVENT_CHANGED, {state: Chromedriver.STATE_STOPPED});
+      assert.ok(driver.proxyCommand);
+      const restartCmd = driver.proxyCommand('/url', 'GET');
+      await Promise.resolve();
+
+      const deletePromise = driver.deleteSession();
+      resolveOpts({});
+
+      await assert.rejects(restartCmd, /Session is being deleted/);
+      await deletePromise;
+
+      sinon.assert.calledOnce(start);
+      assert.equal(driver.sessionId, null);
+      assert.equal(driver.proxyActive(), false);
+      assert.equal(driver.proxyReqRes, null);
+      assert.equal(driver.proxyCommand, undefined);
+      assert.throws(() => driver.cd, /Chromedriver not started/);
     });
 
     it('does not log a crash or restart during normal deleteSession', async () => {
