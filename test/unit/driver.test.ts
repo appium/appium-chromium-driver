@@ -13,7 +13,7 @@ type ExecutableTestAccess = {
 };
 
 class TestDriver extends ChromiumDriver {
-  setOpts(opts: Partial<ChromiumDriverCaps>): void {
+  setOpts(opts: Partial<ChromiumDriverCaps> & Record<string, unknown>): void {
     Object.assign(this.opts, opts);
   }
 
@@ -23,6 +23,24 @@ class TestDriver extends ChromiumDriver {
 
   getExecutableExposed(browserVersionInfo?: BrowserInfo): Promise<string | undefined> {
     return (this as unknown as ExecutableTestAccess).getExecutable(browserVersionInfo);
+  }
+
+  getBrowserInfoExposed(): Promise<BrowserInfo | undefined> {
+    return (this as unknown as {getBrowserInfo(): Promise<BrowserInfo | undefined>}).getBrowserInfo();
+  }
+
+  getBrowserDriverStrategyExposed(): {
+    binaryOptionsCap: 'goog:chromeOptions' | 'ms:edgeOptions';
+    discoverBrowserVersion(browserBinary?: string): Promise<string>;
+  } {
+    return (
+      this as unknown as {
+        getBrowserDriverStrategy(): {
+          binaryOptionsCap: 'goog:chromeOptions' | 'ms:edgeOptions';
+          discoverBrowserVersion(browserBinary?: string): Promise<string>;
+        };
+      }
+    ).getBrowserDriverStrategy();
   }
 }
 
@@ -90,6 +108,64 @@ describe('driver', () => {
 
       assert.deepEqual((await driver.getChromedriverOptsExposed()).details, browserInfo);
     });
+
+    for (const {title, opts, expectedCap, expectedBinary} of [
+      {
+        title: 'uses ms:edgeOptions.binary for Edge when both browser binaries are present',
+        opts: {
+          browserName: 'MicrosoftEdge',
+          'goog:chromeOptions': {binary: '/path/to/chrome'},
+          'ms:edgeOptions': {binary: '/path/to/msedge'},
+        },
+        expectedCap: 'ms:edgeOptions' as const,
+        expectedBinary: '/path/to/msedge',
+      },
+      {
+        title: 'uses goog:chromeOptions.binary for Chrome when both browser binaries are present',
+        opts: {
+          browserName: 'chrome',
+          'goog:chromeOptions': {binary: '/path/to/chrome'},
+          'ms:edgeOptions': {binary: '/path/to/msedge'},
+        },
+        expectedCap: 'goog:chromeOptions' as const,
+        expectedBinary: '/path/to/chrome',
+      },
+      {
+        title: 'does not fall back to goog:chromeOptions.binary for Edge',
+        opts: {
+          browserName: 'msedge',
+          'goog:chromeOptions': {binary: '/path/to/chrome'},
+        },
+        expectedCap: 'ms:edgeOptions' as const,
+        expectedBinary: undefined,
+      },
+      {
+        title: 'does not fall back to ms:edgeOptions.binary for Chrome',
+        opts: {
+          browserName: 'chrome',
+          'ms:edgeOptions': {binary: '/path/to/msedge'},
+        },
+        expectedCap: 'goog:chromeOptions' as const,
+        expectedBinary: undefined,
+      },
+    ]) {
+      it(title, async () => {
+        const driver = new TestDriver();
+        driver.setOpts(opts);
+        const strategy = driver.getBrowserDriverStrategyExposed();
+        assert.equal(strategy.binaryOptionsCap, expectedCap);
+        const discoverBrowserVersion = sinon.stub().resolves('135.0.7049.84');
+        sinon.stub(driver as any, 'getBrowserDriverStrategy').returns({
+          ...strategy,
+          discoverBrowserVersion,
+        });
+
+        const info = await driver.getBrowserInfoExposed();
+
+        sinon.assert.calledOnceWithExactly(discoverBrowserVersion, expectedBinary);
+        assert.deepEqual(info, {info: {Browser: '135.0.7049.84'}});
+      });
+    }
   });
 
   describe('executable verification', () => {

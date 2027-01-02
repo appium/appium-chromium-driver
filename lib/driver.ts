@@ -29,6 +29,7 @@ const NO_PROXY: RouteMatcher[] = [
 ];
 
 interface BrowserDriverStrategy {
+  binaryOptionsCap: 'goog:chromeOptions' | 'ms:edgeOptions';
   discoverBrowserVersion(browserBinary?: string): Promise<string>;
   resolveExecutable(
     browserVersionInfo: BrowserInfo | undefined,
@@ -175,11 +176,10 @@ export class ChromiumDriver
 
   private async getBrowserInfo(): Promise<BrowserInfo | undefined> {
     const opts = this.opts as StringRecord;
-    const browserBinary: string | undefined =
-      (opts['goog:chromeOptions'] as Record<string, any>)?.binary ??
-      (opts['ms:edgeOptions'] as Record<string, any>)?.binary;
+    const strategy = this.getBrowserDriverStrategy();
+    const browserBinary: string | undefined = (opts[strategy.binaryOptionsCap] as Record<string, any>)?.binary;
     try {
-      const bv = await this.getBrowserDriverStrategy().discoverBrowserVersion(browserBinary);
+      const bv = await strategy.discoverBrowserVersion(browserBinary);
       this.log.info(`Detected browser version: ${bv}`);
       return {info: {Browser: bv}};
     } catch (err) {
@@ -209,6 +209,7 @@ export class ChromiumDriver
   private getBrowserDriverStrategy(): BrowserDriverStrategy {
     if (msedge.isMsEdge(this.opts.browserName)) {
       return {
+        binaryOptionsCap: 'ms:edgeOptions',
         discoverBrowserVersion: async (browserBinary?: string) =>
           await msedge.discoverMsEdgeBrowserVersion(browserBinary),
         resolveExecutable: async (browserVersionInfo, isAutodownloadEnabled) =>
@@ -218,6 +219,7 @@ export class ChromiumDriver
     }
 
     return {
+      binaryOptionsCap: 'goog:chromeOptions',
       discoverBrowserVersion: async (browserBinary?: string) => await chrome.detectChromeBrowserVersion(browserBinary),
       resolveExecutable: async () => undefined,
       getDefaultExecutableDir: () => chrome.getDefaultDriverDir(),
