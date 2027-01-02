@@ -170,49 +170,60 @@ describe('driver', () => {
   });
 
   describe('unexpected Chromedriver exit', () => {
-    it('triggers startUnexpectedShutdown and cleans up session state when Chromedriver stops unexpectedly', async () => {
+    it('debug-logs crash details, preserves the session, and reactively restarts Chromedriver on the next command', async () => {
       const driver = new ChromiumDriver();
-      sinon.stub(driver as any, 'getChromedriverOpts').resolves({});
-      sinon.stub(Chromedriver.prototype, 'start').resolves({webSocketUrl: 'ws://127.0.0.1:9515/session/abc'});
+      sinon.stub(driver as any, 'getChromedriverOpts').resolves({
+        executable: '/path/to/chromedriver',
+        logPath: '/tmp/chromedriver.log',
+      });
+      const start = sinon.stub(Chromedriver.prototype, 'start');
+      start.onFirstCall().resolves({webSocketUrl: 'ws://127.0.0.1:9515/session/abc'});
+      start.onSecondCall().resolves({webSocketUrl: 'ws://127.0.0.1:9515/session/def'});
+      const sendCommand = sinon.stub(Chromedriver.prototype, 'sendCommand').resolves('https://example.com');
       sinon.stub(Chromedriver.prototype, 'stop').resolves();
       const startUnexpectedShutdown = sinon.spy(driver, 'startUnexpectedShutdown');
-      const deleteSession = sinon.spy(driver, 'deleteSession');
+      const debugLog = sinon.spy(driver.log, 'debug');
 
       await driver.createSession({
         alwaysMatch: {platformName: 'windows', browserName: 'chrome'},
         firstMatch: [{}],
       } as any);
+      try {
+        const firstCd = driver.cd;
+        (firstCd as any).proc = {proc: {exitCode: 139, signalCode: 'SIGSEGV'}};
 
-      assert.equal(driver.proxyActive(), true);
-      assert.notEqual(driver.sessionId, null);
-      assert.equal(driver.bidiProxyUrl, 'ws://127.0.0.1:9515/session/abc');
+        firstCd.emit(Chromedriver.EVENT_CHANGED, {state: Chromedriver.STATE_STOPPED});
 
-      const cd = driver.cd;
-      cd.emit(Chromedriver.EVENT_CHANGED, {state: Chromedriver.STATE_STOPPED});
-      assert.equal(startUnexpectedShutdown.callCount, 1);
-      await startUnexpectedShutdown.firstCall.returnValue;
+        // Session stays alive; crash report is debug-logged; Chromedriver is cleared until next command
+        sinon.assert.notCalled(startUnexpectedShutdown);
+        assert.notEqual(driver.sessionId, null);
+        assert.equal(driver.proxyActive(), true);
+        assert.equal(driver.bidiProxyUrl, null);
+        assert.throws(() => driver.cd, /Chromedriver not started/);
+        sinon.assert.calledWithMatch(debugLog, /Chromedriver crash report:.*"exitCode":139.*"signal":"SIGSEGV"/);
 
-      sinon.assert.calledOnce(startUnexpectedShutdown);
-      const shutdownErr = startUnexpectedShutdown.firstCall.args[0];
-      assert.ok(shutdownErr instanceof Error);
-      assert.match(shutdownErr.message, /Chromedriver exited unexpectedly/);
-      sinon.assert.calledOnce(deleteSession);
-      assert.equal(driver.sessionId, null);
-      assert.equal(driver.proxyActive(), false);
-      assert.equal(driver.bidiProxyUrl, null);
-      assert.equal(driver.proxyReqRes, null);
-      assert.equal(driver.proxyCommand, undefined);
+        // Next proxied command reactively restarts Chromedriver
+        assert.ok(driver.proxyCommand);
+        const url = await driver.proxyCommand('/url', 'GET');
+        assert.equal(url, 'https://example.com');
+        sinon.assert.calledTwice(start);
+        sinon.assert.calledOnceWithExactly(sendCommand, '/url', 'GET', undefined);
+        assert.notEqual(driver.cd, firstCd);
+        assert.equal(driver.bidiProxyUrl, 'ws://127.0.0.1:9515/session/def');
+      } finally {
+        await driver.deleteSession();
+      }
     });
 
-    it('does not trigger startUnexpectedShutdown during normal deleteSession', async () => {
+    it('does not log a crash or restart during normal deleteSession', async () => {
       const driver = new ChromiumDriver();
       sinon.stub(driver as any, 'getChromedriverOpts').resolves({});
-      sinon.stub(Chromedriver.prototype, 'start').resolves({});
+      const start = sinon.stub(Chromedriver.prototype, 'start').resolves({});
       sinon.stub(Chromedriver.prototype, 'stop').callsFake(async function (this: Chromedriver) {
         this.emit(Chromedriver.EVENT_CHANGED, {state: Chromedriver.STATE_STOPPING});
         this.emit(Chromedriver.EVENT_CHANGED, {state: Chromedriver.STATE_STOPPED});
       });
-      const startUnexpectedShutdown = sinon.spy(driver, 'startUnexpectedShutdown');
+      const warnLog = sinon.spy(driver.log, 'warn');
 
       await driver.createSession({
         alwaysMatch: {platformName: 'windows', browserName: 'chrome'},
@@ -220,7 +231,8 @@ describe('driver', () => {
       } as any);
       await driver.deleteSession();
 
-      sinon.assert.notCalled(startUnexpectedShutdown);
+      sinon.assert.calledOnce(start);
+      sinon.assert.neverCalledWithMatch(warnLog, /Chromedriver exited unexpectedly/);
       assert.equal(driver.sessionId, null);
       assert.equal(driver.proxyActive(), false);
     });
